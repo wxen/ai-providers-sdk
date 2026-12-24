@@ -1,0 +1,95 @@
+cmake_minimum_required(VERSION 3.19)
+project(ai_providers VERSION 0.1.0 LANGUAGES C CXX)
+
+include(GNUInstallDirs)
+include(CMakePackageConfigHelpers)
+option(AIP_BUILD_TESTS "Build offline tests" OFF)
+option(AIP_BUILD_BENCHMARK "Build streaming benchmark" OFF)
+option(AIP_BUILD_EXAMPLE "Build the C example" OFF)
+option(AIP_FETCH_JSON "Fetch the pinned nlohmann/json header when unavailable" OFF)
+set(AIP_JSON_INCLUDE_DIR "" CACHE PATH "Root directory containing nlohmann/json.hpp")
+
+if(NOT AIP_JSON_INCLUDE_DIR)
+    find_package(nlohmann_json 3.11 QUIET CONFIG)
+endif()
+if(NOT TARGET nlohmann_json::nlohmann_json AND NOT AIP_JSON_INCLUDE_DIR)
+    find_path(AIP_SYSTEM_JSON_DIR NAMES nlohmann/json.hpp)
+    if(AIP_SYSTEM_JSON_DIR)
+        set(AIP_JSON_INCLUDE_DIR "${AIP_SYSTEM_JSON_DIR}")
+    elseif(AIP_FETCH_JSON)
+        set(AIP_JSON_INCLUDE_DIR "${CMAKE_CURRENT_BINARY_DIR}/_deps/json")
+        file(MAKE_DIRECTORY "${AIP_JSON_INCLUDE_DIR}/nlohmann")
+        file(DOWNLOAD
+            "https://raw.githubusercontent.com/nlohmann/json/v3.12.0/single_include/nlohmann/json.hpp"
+            "${AIP_JSON_INCLUDE_DIR}/nlohmann/json.hpp"
+            EXPECTED_HASH SHA256=aaf127c04cb31c406e5b04a63f1ae89369fccde6d8fa7cdda1ed4f32dfc5de63
+            TLS_VERIFY ON TIMEOUT 60)
+    else()
+        message(FATAL_ERROR "Install nlohmann/json, pass AIP_JSON_INCLUDE_DIR or opt into AIP_FETCH_JSON.")
+    endif()
+endif()
+
+function(aip_use_json target)
+    if(AIP_JSON_INCLUDE_DIR)
+        target_include_directories(${target} SYSTEM PRIVATE "${AIP_JSON_INCLUDE_DIR}")
+    else()
+        target_include_directories(${target} SYSTEM PRIVATE
+            "$<TARGET_PROPERTY:nlohmann_json::nlohmann_json,INTERFACE_INCLUDE_DIRECTORIES>")
+    endif()
+endfunction()
+
+add_library(ai_providers src/ai_providers.cpp)
+add_library(ai_providers::ai_providers ALIAS ai_providers)
+target_compile_features(ai_providers PRIVATE cxx_std_17)
+target_include_directories(ai_providers PUBLIC
+    $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>
+    $<INSTALL_INTERFACE:${CMAKE_INSTALL_INCLUDEDIR}>)
+aip_use_json(ai_providers)
+set_target_properties(ai_providers PROPERTIES
+    CXX_VISIBILITY_PRESET hidden VISIBILITY_INLINES_HIDDEN ON
+    VERSION ${PROJECT_VERSION} SOVERSION 0)
+if(BUILD_SHARED_LIBS)
+    target_compile_definitions(ai_providers PRIVATE AIP_BUILDING PUBLIC AIP_SHARED)
+endif()
+if(MSVC)
+    target_compile_options(ai_providers PRIVATE /W4 /EHsc /utf-8)
+else()
+    target_compile_options(ai_providers PRIVATE -Wall -Wextra -Wpedantic)
+endif()
+
+if(AIP_BUILD_TESTS)
+    enable_testing()
+    find_package(Threads REQUIRED)
+    add_executable(aip_tests tests/test.cpp)
+    target_compile_features(aip_tests PRIVATE cxx_std_17)
+    target_link_libraries(aip_tests PRIVATE ai_providers Threads::Threads)
+    aip_use_json(aip_tests)
+    if(MSVC)
+        target_compile_options(aip_tests PRIVATE /utf-8)
+    endif()
+    add_test(NAME contracts COMMAND aip_tests)
+    add_executable(aip_c_tests tests/abi.c)
+    target_link_libraries(aip_c_tests PRIVATE ai_providers)
+    add_test(NAME c_abi COMMAND aip_c_tests)
+endif()
+if(AIP_BUILD_BENCHMARK)
+    add_executable(aip_benchmark tests/benchmark.cpp)
+    target_compile_features(aip_benchmark PRIVATE cxx_std_17)
+    target_link_libraries(aip_benchmark PRIVATE ai_providers)
+endif()
+if(AIP_BUILD_EXAMPLE)
+    add_executable(aip_example examples/inspect.c)
+    target_link_libraries(aip_example PRIVATE ai_providers)
+endif()
+
+set(aip_cmake_dir "${CMAKE_INSTALL_LIBDIR}/cmake/ai_providers")
+install(TARGETS ai_providers EXPORT ai_providersTargets)
+install(FILES include/ai_providers.h DESTINATION "${CMAKE_INSTALL_INCLUDEDIR}")
+install(FILES LICENSE THIRD_PARTY.md DESTINATION "${CMAKE_INSTALL_DATADIR}/ai_providers")
+install(EXPORT ai_providersTargets NAMESPACE ai_providers:: DESTINATION "${aip_cmake_dir}")
+configure_package_config_file(cmake/ai_providersConfig.cmake.in
+    "${CMAKE_CURRENT_BINARY_DIR}/ai_providersConfig.cmake" INSTALL_DESTINATION "${aip_cmake_dir}")
+write_basic_package_version_file("${CMAKE_CURRENT_BINARY_DIR}/ai_providersConfigVersion.cmake"
+    VERSION ${PROJECT_VERSION} COMPATIBILITY SameMinorVersion)
+install(FILES "${CMAKE_CURRENT_BINARY_DIR}/ai_providersConfig.cmake"
+    "${CMAKE_CURRENT_BINARY_DIR}/ai_providersConfigVersion.cmake" DESTINATION "${aip_cmake_dir}")

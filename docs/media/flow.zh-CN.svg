@@ -1,0 +1,37 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1240" height="448" viewBox="0 0 1240 448" role="img" aria-labelledby="title desc">
+<title id="title">统一接入模型与多媒体服务</title>
+<desc id="desc">应用管理网络连接，SDK 负责请求转换与事件解析。</desc>
+<defs><linearGradient id="bg" x1="0" y1="0" x2="1" y2="1"><stop stop-color="#121c30"/><stop offset="1" stop-color="#0c1520"/></linearGradient></defs>
+<rect width="1240" height="448" rx="26" fill="url(#bg)"/>
+<g font-family="Inter, Avenir Next, Helvetica Neue, PingFang SC, Hiragino Sans, sans-serif">
+<text x="54" y="73" text-anchor="start" font-size="40" font-weight="650" fill="#edf6fa">统一接入模型与多媒体服务</text>
+<text x="56" y="116" text-anchor="start" font-size="23" font-weight="400" fill="#acbed4">应用管理网络连接，SDK 负责请求转换与事件解析。</text>
+<g fill="none" stroke-linecap="round" stroke-width="3">
+<path d="M375 260h83m-12-9 12 9-12 9" stroke="#82e6c6"/>
+<path d="M458 338h-83m12-9-12 9 12 9" stroke="#9ab9ff"/>
+<path d="M782 260h83m-12-9 12 9-12 9" stroke="#82e6c6"/>
+<path d="M865 338h-83m12-9-12 9 12 9" stroke="#9ab9ff"/>
+</g>
+<rect x="53" y="163" width="320" height="230" rx="20" fill="#192537" stroke="#3c4b61" stroke-width="1.5"/>
+<text x="78" y="211" text-anchor="start" font-size="26" font-weight="600" fill="#edf6fa">应用</text>
+<path d="M78 231h270" stroke="#41566e"/>
+<circle cx="84" cy="268" r="5" fill="#82e6c6"/>
+<text x="102" y="275" text-anchor="start" font-size="19" font-weight="450" fill="#ceeee7">提示词与工具</text>
+<circle cx="84" cy="332" r="5" fill="#9ab9ff"/>
+<text x="102" y="339" text-anchor="start" font-size="19" font-weight="450" fill="#c6d7f8">文本与完整的工具调用</text>
+<rect x="460" y="163" width="320" height="230" rx="20" fill="#123034" stroke="#81e4c6" stroke-width="1.5"/>
+<text x="485" y="211" text-anchor="start" font-size="26" font-weight="600" fill="#edf6fa">服务适配 SDK</text>
+<path d="M485 231h270" stroke="#41566e"/>
+<circle cx="491" cy="268" r="5" fill="#82e6c6"/>
+<text x="509" y="275" text-anchor="start" font-size="19" font-weight="450" fill="#ceeee7">构建请求</text>
+<circle cx="491" cy="332" r="5" fill="#9ab9ff"/>
+<text x="509" y="339" text-anchor="start" font-size="19" font-weight="450" fill="#c6d7f8">验证流式事件</text>
+<rect x="867" y="163" width="320" height="230" rx="20" fill="#192537" stroke="#3c4b61" stroke-width="1.5"/>
+<text x="892" y="211" text-anchor="start" font-size="26" font-weight="600" fill="#edf6fa">传输层</text>
+<path d="M892 231h270" stroke="#41566e"/>
+<circle cx="898" cy="268" r="5" fill="#82e6c6"/>
+<text x="916" y="275" text-anchor="start" font-size="19" font-weight="450" fill="#ceeee7">HTTPS 或 WebSocket</text>
+<circle cx="898" cy="332" r="5" fill="#9ab9ff"/>
+<text x="916" y="339" text-anchor="start" font-size="19" font-weight="450" fill="#c6d7f8">接收服务响应</text>
+</g>
+</svg>

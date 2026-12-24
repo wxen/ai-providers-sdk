@@ -1,0 +1,38 @@
+# AI Providers SDK
+
+[English](README.en.md) · [简体中文](README.zh-CN.md) · [日本語](README.ja.md)
+
+ローカル AI アプリ向けの C++17 ライブラリです。共通の会話形式を C API に渡すと、各社の仕様に合ったリクエストを組み立てます。アプリの通信層で送信し、応答を SDK に渡すと、テキスト、ツール呼び出し、使用量を取り出せます。ライブラリの実行にアカウントや常駐サービスは不要です。
+
+![アプリから SDK を通じて通信層にリクエストが渡され、検証済みの結果が戻ります。](docs/media/flow.ja.svg)
+
+## 機能
+
+* OpenAI Responses と Chat Completions、Anthropic Messages、DeepSeek、Gemini に対応します。互換ゲートウェイには API のベース URL と専用の認証情報を設定できます。
+* MCP と OpenAI 形式のツール定義、SSE の逐次解析、モデル別の推論レベルを扱います。複数回のツール呼び出しに必要な状態は、タスクごとに分離したメモリ内に保持します。
+* GPT Image、Gemini Omni と Veo、Gemini Live、GPT-Live、ElevenLabs、Deepgram、Exa のリクエストと応答を変換します。録音、再生、通信はアプリが担当します。
+* 再試行や経路切り替えの条件を指定できます。ストリームの途中で確定済みのツール呼び出しを受け取る機能は、初期設定では無効です。
+
+## ビルドとテスト
+
+CMake 3.19 以降と C++17 対応のコンパイラが必要です。次の例では設定時に指定バージョンの nlohmann/json ヘッダーを取得します。オフラインでビルドする場合は nlohmann/json 3.11 以降を事前にインストールするか、ダウンロード用オプションを `-DAIP_JSON_INCLUDE_DIR=/path/to/include` に置き換えてください。
+
+```sh
+cmake -S . -B build -DAIP_FETCH_JSON=ON -DAIP_BUILD_TESTS=ON -DAIP_BUILD_EXAMPLE=ON
+cmake --build build --config Release
+ctest --test-dir build -C Release --output-on-failure
+```
+
+[C のサンプル](examples/inspect.c)はリクエストの組み立てまでを行います。`ai_providers::ai_providers` をリンクするか、[組み込みガイド](docs/integration.md)に従ってソースを直接コンパイルしてください。ライブラリ自体は通信しません。アプリから各社の API に送信したリクエストには料金が発生する場合があります。
+
+## 組み込みと保守
+
+* [C API、ツール履歴とストリーム解析](docs/integration.md)
+* [メディア、音声、検索と経路選択の例](docs/providers.md)
+* [検証範囲とベンチマークの再現手順](docs/validation.md)
+* [各社の公式資料と保守手順](docs/maintenance.md)
+* [変更履歴](CHANGELOG.md)
+
+リクエスト全体とプロバイダー固有の状態には機密情報が含まれます。鍵は保護された領域に保存し、信頼する接続先に限定して使ってください。ログ、診断情報、同期対象には含めないでください。
+
+[MIT ライセンス](LICENSE)で公開しています。[サードパーティに関する表記](THIRD_PARTY.md)もご確認ください。

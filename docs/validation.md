@@ -1,0 +1,30 @@
+# Validation
+
+## Offline checks
+
+Configure the library as described in the README and run `ctest --test-dir build --output-on-failure`. The test executables also run directly. The C target checks linkage, allocation, null handling and handle ownership. The C++ target covers all adapters, every byte boundary of a multibyte SSE fixture, overlapping tool calls, malformed arguments, provider continuity, proxy-auth decisions, retry guards and concurrent independent streams.
+
+This release was checked on arm64 macOS with Apple Clang 21 using static and shared builds, separate AddressSanitizer plus UndefinedBehaviorSanitizer and ThreadSanitizer runs, and a clean consumer of the installed CMake targets. The source also compiled into arm64 iOS and simulator objects, Windows x64 and ARM64 COFF objects, and Android ARMv7, ARM64 and x86-64 objects. Cross-compilation confirms source compatibility only. Device transport, permission and playback behavior still need host-level tests.
+
+## Performance
+
+```sh
+cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DAIP_FETCH_JSON=ON -DAIP_BUILD_BENCHMARK=ON
+cmake --build build --config Release
+./build/aip_benchmark
+```
+
+The benchmark processes 100,000 synthetic text events per mode, then feeds one tool argument in 64-byte pieces. Below are medians of five local runs on 2026-12-24. They include the C ABI and JSON result allocation. They do not include a UI, TLS or model latency.
+
+| Early tool delivery | Events/s, one per push | Events/s, 16 per push | 16 KiB arguments | 64 KiB | 256 KiB | 512 KiB |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Off | 492,824 | 903,785 | 0.65 ms | 2.49 ms | 9.88 ms | 20.91 ms |
+| On | 504,934 | 911,147 | 0.64 ms | 2.48 ms | 9.73 ms | 19.59 ms |
+
+Small differences between modes are within run variation. The important property is that the cost grows roughly in proportion to bytes. The decoder parses argument JSON at completion. It does not repeatedly rescan an unfinished object. One local benchmark process peaked at about 7 MiB resident memory. Profile on the target hardware before selecting buffer sizes.
+
+## Live scope
+
+A private integration check used synthetic text and a read-only tool. Streaming requests through OpenAI Responses, a Messages gateway and DeepSeek each yielded one correctly parameterized call, then the expected result after tool replay. The harness split transport data into pieces no larger than 13 bytes. A second host integration used three request rounds per provider for search and arithmetic fixtures.
+
+Model catalogs, a one-result Exa search and WebSocket upgrade handshakes were checked separately. A successful upgrade establishes transport reachability only. No live microphone input, paid image generation, video generation or speech synthesis was used to certify these codecs. No service credentials, connection records or customer payloads are part of this repository.

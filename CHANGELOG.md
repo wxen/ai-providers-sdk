@@ -1,0 +1,8 @@
+# Change log
+
+## 0.1.0 · 2026-12-24
+
+* Added the C++17 provider library, C ABI, optional per-task continuity contexts and streaming decoder.
+* Mapped chat and tool history to Responses, Chat Completions, Messages, DeepSeek and Gemini. Added image, video, Live WebSocket, speech, transcription and search adapters.
+* Added explicit transport retry and proxy-auth decisions, default-off early tool delivery and completion checks that follow provider-specific signals.
+* Added real-client integration notes, synthetic contract tests, a standalone benchmark, installation targets, localized overview diagrams and a maintenance checklist.
