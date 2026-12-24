@@ -1,5 +1,9 @@
 # Change log
 
+## Unreleased
+
+* Parse Gemini video responses directly from Interactions steps and ignore video inputs from earlier turns.
+
 ## 0.1.0 · 2026-12-24
 
 * Added the C++17 provider library, C ABI, optional per-task continuity contexts and streaming decoder.

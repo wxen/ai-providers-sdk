@@ -330,10 +330,25 @@ inline J service_response(Provider p, const J &d) {
         }
         record_usage(get(d, "usage"), out["usage"]);
     } else if (p == Provider::Video) {
-        if (d.contains("output_video")) {
-            copy_key(d.at("output_video"), out, "data");
-            copy_key(d.at("output_video"), out, "uri");
-            copy_key(d.at("output_video"), out, "mime_type", "mimeType");
+        // Raw Interactions responses put media inside model_output steps.
+        // Some clients expose the latest turn's video as output_video.
+        const J *clip = d.contains("output_video") ? &d.at("output_video") : nullptr;
+        if (d.contains("steps")) {
+            clip = nullptr;
+            for (const auto &step : get(d, "steps")) {
+                auto kind = str(step, "type");
+                if (kind == "user_input") clip = nullptr;
+                if (kind == "model_output") {
+                    for (const auto &part : get(step, "content"))
+                        if (str(part, "type") == "video") clip = &part;
+                }
+            }
+        }
+        if (clip) {
+            copy_key(*clip, out, "data");
+            copy_key(*clip, out, "uri");
+            copy_key(*clip, out, "mime_type", "mimeType");
+            require(out.contains("data") || out.contains("uri"), "invalid_response");
         } else if (d.contains("name")) {
             out["name"] = str(d, "name");
             if (starts(str(d, "name"), "files/")) {

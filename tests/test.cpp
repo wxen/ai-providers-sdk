@@ -81,11 +81,14 @@ static void input_validation() {
     S deep = "{\"q\":" + S(128, '[') + "1" + S(128, ']') + "}";
     CHECK(read(aip_call(deep.c_str())).at("error") == "limit");
     J q = spec("openai");
-    for (auto *url : {"https:///host", "http://localhost:8080", "https://" "a:b" "@host/", "ftp://host",
-                      "https://bad.example/path?key=abc", "https://host#key", "https://ho st/",
-                      "https://foo/../test", "https://foo/%2e%2e/test", "https://foo\\bar/",
-                      "https://host:70000", "https://host:abc", "https://host:", "https://.bad",
-                      "https://foo..bar", "https://host/x\nH:"}) {
+    for (auto *url : {"https:///host", "http://localhost:8080",
+                      "https://"
+                      "a:b"
+                      "@host/",
+                      "ftp://host", "https://bad.example/path?key=abc", "https://host#key",
+                      "https://ho st/", "https://foo/../test", "https://foo/%2e%2e/test",
+                      "https://foo\\bar/", "https://host:70000", "https://host:abc",
+                      "https://host:", "https://.bad", "https://foo..bar", "https://host/x\nH:"}) {
         q["baseURL"] = url;
         CHECK(request(q).at("error") == "invalid_url");
     }
@@ -417,6 +420,11 @@ static void services() {
     }
     CHECK(parse("google-video", J::parse(R"({"output_video":{"data":"YWJj","mime_type":"video/mp4"}})"))
               .at("data") == "YWJj");
+    auto wire = J::parse(
+        R"({"steps":[{"type":"user_input","content":[{"type":"video","data":"old"}]},{"type":"model_output","content":[{"type":"video","data":"YWJj","mime_type":"video/mp4"}]}]})");
+    CHECK(parse("google-video", wire).at("data") == "YWJj");
+    wire["steps"].push_back({{"type", "user_input"}});
+    CHECK(parse("google-video", wire).at("error") == "invalid_response");
     q = spec("google-live", "gemini-live-duplex-1");
     q["voice"] = "Fola";
     r = request(q);
