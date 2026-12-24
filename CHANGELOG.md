@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+* 2026-12-24 UTC — Add read-only Linux, macOS and Windows CI for synthetic provider contracts, C ABI compatibility, static and shared builds, and package installation.
 * Parse Gemini video responses directly from Interactions steps and ignore video inputs from earlier turns.
 
 ## 0.1.0 · 2026-12-24

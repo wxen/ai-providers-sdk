@@ -35,3 +35,13 @@ Reviewed 2026-12-24. These pages describe external interfaces. Provider capabili
 * Deepgram [models and languages](https://developers.deepgram.com/docs/models-languages-overview) and [Flux](https://developers.deepgram.com/docs/flux/quickstart).
 * Exa [search](https://exa.ai/docs/reference/search).
 * CloseAI [API roots](https://doc.closeai-asia.com/tutorial/library.html) and [Gemini operation limits](https://doc.closeai-asia.com/tutorial/api/gemini.html). A listed model is not evidence of non-chat API coverage.
+
+## Continuous integration
+
+[Native contracts](../.github/workflows/ci.yml) runs on push to `main`, on pull requests and on manual dispatch. The jobs use GitHub-hosted Ubuntu, macOS and Windows runners with read-only repository access. Checkout credentials are not persisted. Only dependency preparation needs public downloads. All test cases are synthetic.
+
+Enable `AIP_BUILD_TESTS` and `AIP_BUILD_EXAMPLE`, disable `AIP_FETCH_JSON` and pass `AIP_JSON_INCLUDE_DIR`. Linux builds the static library. macOS and Windows build the shared library to check symbol visibility and DLL exports. CTest runs the protocol and plain C suites. Configuration also checks that the example compiles and the package installs. Provider connectivity, usage and authentication remain separate checks.
+
+The workflow pins [checkout](https://github.com/actions/checkout/releases/tag/v7.0.1) by commit and [nlohmann/json 3.12.0](https://github.com/nlohmann/json/releases/tag/v3.12.0) by SHA-256. When updating a dependency, verify the release identity, update its URL and digest together, and check all three native jobs. Investigate a hash mismatch before replacing a pin. Keep live credentials and captured user data out of CI.
+
+Allow CMake to select the installed generator. A hosted Windows runner may change Visual Studio versions while keeping the same operating-system label. The macOS job uses the Intel runner to complement local arm64 checks.
