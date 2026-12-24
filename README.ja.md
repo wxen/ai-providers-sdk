@@ -11,7 +11,8 @@
 * OpenAI Responses と Chat Completions、Anthropic Messages、DeepSeek、Gemini に対応します。互換ゲートウェイには API のベース URL と専用の認証情報を設定できます。
 * MCP と OpenAI 形式のツール定義、SSE の逐次解析、モデル別の推論レベルを扱います。複数回のツール呼び出しに必要な状態は、タスクごとに分離したメモリ内に保持します。
 * [実際の推論設定と出力上限](docs/effort.md)を確認し、既知の互換性の問題を送信前に検出できます。
-* GPT Image、Gemini Omni と Veo、Gemini Live、GPT-Live、ElevenLabs、Deepgram、Exa のリクエストと応答を変換します。録音、再生、通信はアプリが担当します。
+* GPT Image、Gemini Omni と Veo、Gemini Live、GPT-Live、ElevenLabs、Deepgram のリクエストと応答を変換します。録音、再生、通信はアプリが担当します。
+* Exa、Tavily、Brave で[ウェブ検索](docs/web.md)ができます。Exa と Tavily では、アクセスを許可した HTTPS ページを 1 件ずつ読み取れます。Tavily を API キーなしで利用するには、明示的に設定を有効にしてください。
 * 再試行や経路切り替えの条件を指定できます。ストリームの途中で確定済みのツール呼び出しを受け取る機能は、初期設定では無効です。
 
 ## ビルドとテスト

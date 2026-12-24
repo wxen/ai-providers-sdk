@@ -33,7 +33,10 @@ Reviewed 2026-12-24. These pages describe external interfaces. Provider capabili
 * Google [model catalog](https://aistudio.google.com/api-reference/models), [Gemini Omni](https://aistudio.google.com/docs/omni), [Live Interactions](https://aistudio.google.com/docs/live-api/live-interactions) and [Duplex](https://aistudio.google.com/docs/live-api/duplex).
 * ElevenLabs [speech](https://elevenlabs.io/docs/api-reference/text-to-speech/convert) and [available models](https://elevenlabs.io/docs/api-reference/models/list).
 * Deepgram [models and languages](https://developers.deepgram.com/docs/models-languages-overview) and [Flux](https://developers.deepgram.com/docs/flux/quickstart).
-* Exa [search](https://exa.ai/docs/reference/search).
+* Exa [Search](https://exa.ai/docs/reference/search), [Contents](https://exa.ai/docs/reference/get-contents) and [per-URL statuses](https://exa.ai/docs/contents/quickstart).
+* Tavily [Search](https://docs.tavily.com/documentation/api-reference/endpoint/search), [Extract](https://docs.tavily.com/documentation/api-reference/endpoint/extract) and [explicit keyless access](https://docs.tavily.com/documentation/keyless). Recheck the keyless header and per-page failures on HTTP 200.
+* Brave [Web Search GET](https://api-dashboard.search.brave.com/api-reference/web/search/get). Recheck query limits, percent encoding, the nullable web section and the distinction between page and fetch dates.
+* For [web URL handling](web.md#host-responsibilities), review [URI syntax](https://www.rfc-editor.org/rfc/rfc3986.html), [special-use names](https://www.iana.org/assignments/special-use-domain-names) and [OWASP guidance on destination and redirect checks](https://cheatsheetseries.owasp.org/cheatsheets/Server_Side_Request_Forgery_Prevention_Cheat_Sheet.html).
 * CloseAI [API roots](https://doc.closeai-asia.com/tutorial/library.html) and [Gemini operation limits](https://doc.closeai-asia.com/tutorial/api/gemini.html). A listed model is not evidence of non-chat API coverage.
 
 ## Continuous integration

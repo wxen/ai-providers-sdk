@@ -1,7 +1,8 @@
 # Change log
 
-## Unreleased
+## 0.1.1 · 2026-12-24
 
+* 2026-12-24 UTC — Add opt-in [web operations](docs/web.md) for Exa Search and Contents, Tavily Search and Extract, and Brave Web Search v1. Preserve the legacy Exa contract and C ABI. Cover explicit keyless access, URL attribution, partial failures and UTF-8 limits with offline fixtures.
 * Report the final serialized effort, output limit and compatibility issues. Keep adjacent custom request settings, add adaptive thinking where required and support named Gemini levels and Flash-Lite numeric budgets. See [effort fields](docs/effort.md).
 
 * 2026-12-24 UTC — Add read-only Linux, macOS and Windows CI for synthetic provider contracts, C ABI compatibility, static and shared builds, and package installation.

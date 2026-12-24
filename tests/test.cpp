@@ -638,6 +638,336 @@ static void services() {
     r = request({{"op", "parseModels"}, {"provider", "google"}, {"data", list}});
     CHECK(r.at("models") == J::array({"fast", "large"}));
 }
+static void web_requests() {
+    // Callers without webAction keep the existing Exa wire contract.
+    J q = {{"op", "request"},
+           {"provider", "exa"},
+           {"query", "legacy"},
+           {"baseURL", "https://gateway.example/v1"},
+           {"highlights", false},
+           {"limit", 100},
+           {"params", {{"category", "news"}}}};
+    auto r = request(q);
+    CHECK(r.at("url") == "https://gateway.example/v1/search");
+    CHECK(r.at("body") ==
+          J::parse(R"({"query":"legacy","numResults":100,"type":"auto","category":"news"})"));
+    auto old = J::parse(R"({"results":[{"url":"http://example.org","title":"A","author":"B",
+                          "highlights":["C"],"summary":"D","text":"E"}]})");
+    CHECK(parse("exa", old).at("results") == old.at("results"));
+
+    J search = {{"op", "request"}, {"webAction", "search"}, {"query", "東京 + C++&?#/%~="}};
+    for (auto provider : {"exa", "brave", "tavily"}) {
+        q = search;
+        q["provider"] = provider;
+        CHECK(request(q).at("error") == "invalid_credential");
+        for (const auto &key : J::array({"", "bad key", "fixture\r\nX: a", S(8193, 'a'), 1})) {
+            q["apiKey"] = key;
+            CHECK(request(q).at("ok") == false);
+        }
+        q["apiKey"] = "fixture";
+        q["keyless"] = true;
+        CHECK(request(q).at("error") == "invalid_credential");
+        q["keyless"] = false;
+        r = request(q);
+        CHECK(r.at("ok") == true && r.at("headers").at("Accept") == "application/json");
+        CHECK(r.at("url").dump().find("fixture") == S::npos);
+        CHECK(r.at("body").dump().find("fixture") == S::npos);
+        for (const auto &value : J::array({-1, 0, 21, 1.5, "2", true, nullptr})) {
+            auto bad = q;
+            bad["limit"] = value;
+            CHECK(request(bad).at("ok") == false);
+        }
+        for (auto field : {"params", "headers", "baseURL", "proxy", "url", "highlights", "stream"}) {
+            auto bad = q;
+            bad[field] = "https://gateway.example";
+            CHECK(request(bad).at("ok") == false);
+        }
+        for (const auto &value : J::array({"", "　 ", "x\n", S(4097, 'a'), 12, nullptr})) {
+            auto bad = q;
+            bad["query"] = value;
+            CHECK(request(bad).at("ok") == false);
+        }
+    }
+    q = search;
+    q["provider"] = "brave";
+    q["apiKey"] = "fixture";
+    r = request(q);
+    CHECK(r.at("headers").at("X-Subscription-Token") == "fixture");
+    CHECK(r.at("method") == "GET" && r.at("body").is_null());
+    CHECK(!r.at("headers").contains("Content-Type"));
+    CHECK(r.at("url") ==
+          "https://api.search.brave.com/res/v1/web/search?q=%E6%9D%B1%E4%BA%AC%20%2B%20"
+          "C%2B%2B%26%3F%23%2F%25~%3D&count=5&result_filter=web&text_decorations=false");
+    S words, characters;
+    for (int i = 0; i < 75; ++i)
+        words += "山　";
+    for (int i = 0; i < 600; ++i)
+        characters += "🌊";
+    for (auto text : {words, characters}) {
+        q["query"] = text;
+        CHECK(request(q).at("ok") == true);
+        q["query"] = text + "山";
+        CHECK(request(q).at("error") == "limit");
+    }
+    q["query"] = "query";
+    for (auto field : {"includeDomains", "excludeDomains", "model"}) {
+        auto bad = q;
+        bad[field] = J::array({"example.org"});
+        CHECK(request(bad).at("error") == "unsupported_param");
+    }
+
+    q["provider"] = "exa";
+    r = request(q);
+    CHECK(r.at("url") == "https://api.exa.ai/search" && r.at("headers").at("x-api-key") == "fixture");
+    CHECK(r.at("body") == J::parse(R"({"type":"auto","query":"query","numResults":5,
+                                       "contents":{"highlights":true}})"));
+    q["limit"] = 20;
+    q["model"] = "lite";
+    q["includeDomains"] = J::array({"example.org"});
+    q["excludeDomains"] = J::array({"other.org"});
+    r = request(q);
+    CHECK(r.at("body").at("type") == "lite" && r.at("body").at("numResults") == 20);
+    for (auto field : {"includeDomains", "excludeDomains"})
+        CHECK(r.at("body").at(field) == q.at(field));
+    q["model"] = "arbitrary";
+    CHECK(request(q).at("error") == "invalid_model");
+    q["provider"] = "tavily";
+    CHECK(request(q).at("error") == "unsupported_param");
+    q.erase("model");
+    r = request(q);
+    CHECK(r.at("url") == "https://api.tavily.com/search" && r.at("method") == "POST");
+    CHECK(r.at("headers").at("Authorization") == "Bearer fixture");
+    CHECK(!r.at("headers").contains("X-Tavily-Access-Mode"));
+    CHECK(r.at("body").at("include_domains_mode") == "restrict");
+    CHECK(r.at("body").at("include_domains") == q.at("includeDomains"));
+    CHECK(r.at("body").at("exclude_domains") == q.at("excludeDomains"));
+    CHECK(r.at("body").at("max_results") == 20 && r.at("body").at("search_depth") == "basic");
+    for (auto provider : {"exa", "tavily"}) {
+        auto bad = q;
+        bad["provider"] = provider;
+        for (auto field : {"includeDomains", "excludeDomains"}) {
+            for (const auto &domains : J::array({"example.com", J::array(), J::array({1}),
+                                                 J::array({"example.org", "EXAMPLE.ORG"}),
+                                                 J::array({"user@example.org"}),
+                                                 J::array({"127.0.0.1"}), J::array({"*.example.org"}),
+                                                 J::array({"example.org/path"})})) {
+                bad[field] = domains;
+                CHECK(request(bad).at("error") == "invalid_domains");
+            }
+            bad[field] = q.at(field);
+        }
+    }
+
+    q.erase("apiKey");
+    for (const auto &mode : J::array({nullptr, 0, 1, false, "true", "keyless"})) {
+        q["keyless"] = mode;
+        CHECK(request(q).at("ok") == false);
+    }
+    q["keyless"] = true;
+    CHECK(request(q).at("headers").at("X-Tavily-Access-Mode") == "keyless");
+    q["apiKey"] = "";
+    for (auto root : {"https://api.tavily.com/", "https://api.tavily.com:443",
+                      "https://api.tavily.com.evil", "http://api.tavily.com",
+                      "https://api.tavily.com@other.org", "", "https://api.exa.ai"}) {
+        q["baseURL"] = root;
+        CHECK(request(q).at("error") == "invalid_url");
+    }
+    q["baseURL"] = "https://api.tavily.com";
+    r = request(q);
+    CHECK(r.at("ok") == true && !r.at("headers").contains("Authorization"));
+    q["webAction"] = "other";
+    CHECK(request(q).at("error") == "unsupported_operation");
+    q["webAction"] = nullptr;
+    CHECK(request(q).at("ok") == false);
+    q.erase("webAction");
+    CHECK(request(q).at("error") == "unknown_provider");
+}
+
+static void web_read() {
+    S url = "https://docs.example.com:443/資料/🌊?q=a%20b&x=1";
+    J q = {{"op", "request"}, {"provider", "tavily"}, {"webAction", "read"},
+           {"keyless", true}, {"url", url}};
+    auto r = request(q);
+    CHECK(r.at("url") == "https://api.tavily.com/extract");
+    CHECK(r.at("body").at("urls") == J::array({url}) && r.at("body").at("format") == "text");
+    CHECK(!r.at("headers").contains("Authorization"));
+    q["provider"] = "brave";
+    CHECK(request(q).at("error") == "unsupported_operation");
+    q["provider"] = "exa";
+    CHECK(request(q).at("error") == "invalid_credential");
+    q.erase("keyless");
+    q["apiKey"] = "fixture";
+    r = request(q);
+    CHECK(r.at("url") == "https://api.exa.ai/contents");
+    CHECK(r.at("body").at("urls") == J::array({url}));
+    CHECK(r.at("body").at("text").at("maxCharacters") == 12001);
+    for (auto field :
+         {"limit", "includeDomains", "excludeDomains", "model", "urls", "params", "query"}) {
+        auto bad = q;
+        bad[field] = "anything";
+        CHECK(request(bad).at("error") == "unsupported_param");
+    }
+    for (auto link : {"file:///tmp/a", "data:text/plain,x", "javascript:alert(1)", "//example.org/a",
+                      "http://example.org", "https://", "https:///example.org", "https://localhost",
+                      "https://LOCALHOST.", "https://a.LocalHost", "https://host", "https://host.local",
+                      "https://svc.home.arpa", "https://a.test", "https://metadata.google.internal",
+                      "https://127.0.0.1", "https://127.1", "https://0x7f.0x1", "https://2130706433",
+                      "https://0177.0.0.1", "https://[::1]", "https://[::ffff:10.0.0.1]",
+                      "https://10.1.1.1", "https://169.254.169.254", "https://192.168.0.2",
+                      "https://example.org@other.net", "https://u:p@example.org",
+                      "https://%65xample.org",
+                      "https://example.org.", "https://.example.org", "https://-a.example.org",
+                      "https://a..example.org", "https://a_.example.org", "https://a-.example.org",
+                      "https://example.org:443:443/", "https://example.org:80", "https://example.org:",
+                      "https://example.org\\@other.com", "https://example.org/a b",
+                      "https://example.org/#x",
+                      "https://example.org/　", "https://example.org/a\n", "https://example.org/%",
+                      "https://example.org/%zz", "https://example.org/%0A", "https://example.org/%00",
+                      "https://example.org/%5csecret", "https://example.org/\u202eok"}) {
+        q["url"] = link;
+        CHECK(request(q).at("error") == "invalid_url");
+    }
+    q["url"] = "https://" + S(64, 'a') + ".org";
+    CHECK(request(q).at("error") == "invalid_url");
+    q["url"] = "https://example.org/" + S(2048, 'a');
+    CHECK(request(q).at("error") == "invalid_url");
+    q["url"] = J::array({url});
+    CHECK(request(q).at("ok") == false);
+
+    J data = {{"results", J::array({{{"url", url}, {"raw_content", "  Extracted\narticle  "}}})},
+              {"failed_results", J::array({{{"url", "https://other.org"}, {"error", "private"}}})}};
+    q = {{"op", "parse"}, {"provider", "tavily"}, {"webAction", "read"}, {"url", url}, {"data", data}};
+    r = request(q);
+    CHECK(r.at("failedCount") == 1 && r.at("truncated") == false);
+    CHECK(r.at("results").at(0) == J({{"url", url}, {"title", ""}, {"text", "Extracted\narticle"}}));
+    CHECK(r.dump().find("private") == S::npos);
+    q["data"]["failed_results"][0]["url"] = url;
+    CHECK(request(q).at("error") == "provider_error");
+    q["data"]["results"] = J::array();
+    CHECK(request(q).at("failedCount") == 1 && request(q).at("ok") == false);
+    q["data"] = data;
+    q["data"]["failed_results"] = "not an array";
+    CHECK(request(q).at("error") == "invalid_response");
+    q["data"]["failed_results"] = J::array();
+    for (auto dest : {"https://other.org", "https://docs.example.com/elsewhere",
+                      "https://localhost", "http://docs.example.com"}) {
+        q["data"]["results"][0]["url"] = dest;
+        CHECK(request(q).at("ok") == false);
+    }
+    q["provider"] = "brave";
+    CHECK(request(q).at("error") == "unsupported_operation");
+    q["provider"] = "exa";
+    auto long_text = S(11999, 'a') + "山";
+    q["data"] = {{"results", J::array({{{"url", url}, {"title", "A"}, {"text", long_text}}})},
+                 {"statuses", J::array({{{"id", url}, {"status", "success"}}})}};
+    r = request(q);
+    CHECK(r.at("truncated") == true && r.at("results").at(0).at("text") == S(11999, 'a'));
+    q["data"]["statuses"].push_back({{"id", "https://other.org"}, {"status", "error"}});
+    CHECK(request(q).at("failedCount") == 1);
+    q["data"]["statuses"][0]["id"] = "https://other.org";
+    CHECK(request(q).at("ok") == false);
+    q["data"]["statuses"][0] = {{"id", url}, {"status", "error"}, {"error", {{"tag", "private"}}}};
+    r = request(q);
+    CHECK(r.at("ok") == false && r.at("failedCount") == 2 && r.dump().find("private") == S::npos);
+    q["data"]["statuses"] = J::array();
+    CHECK(request(q).at("ok") == false);
+    q.erase("url");
+    CHECK(request(q).at("error") == "missing_field");
+}
+
+static void web_results() {
+    J data = J::parse(R"({"results":[
+        {"url":"https://example.org/a","title":" A ","author":"private","summary":"private",
+         "publishedDate":"2026-12-24","highlights":["  "," 一 ",null,"二"],"text":"private"},
+        {"url":"https://example.org/a","text":"duplicate"},
+        {"url":"javascript:unsafe","text":"unsafe"},
+        {"url":"http://example.org","text":"insecure"},
+        {"url":"https://127.1/","text":"local"},
+        {"url":"https://example.org/b","highlights":["   "],"text":"fallback"},
+        {"url":"https://example.org/c","summary":"untrusted"},
+        {"url":"https://example.org/d","error":"private","text":"failed"},
+        {"url":"https://example.org/e","text":"　"},4]})");
+    J q = {{"op", "parse"}, {"provider", "exa"}, {"webAction", "search"}, {"data", data.dump()}};
+    auto r = request(q);
+    CHECK(r.at("ok") == true && r.at("done") == true && r.at("truncated") == false);
+    CHECK(r.at("results").size() == 2 && r.at("failedCount") == 7);
+    CHECK(r.at("results").at(0) == J({{"title", "A"}, {"url", "https://example.org/a"},
+                                        {"text", "一\n二"}, {"publishedDate", "2026-12-24"}}));
+    CHECK(r.at("results").at(1).at("text") == "fallback");
+    CHECK(r.dump().find("private") == S::npos);
+    q["data"] = data;
+    CHECK(request(q) == r);
+    q["data"]["results"][0]["highlights"] = J::array({S(4092, 'a'), "🌊"});
+    q["limit"] = 1;
+    r = request(q);
+    CHECK(r.at("truncated") == true && r.at("results").size() == 1);
+    CHECK(r.at("results").at(0).at("text") == S(4092, 'a'));
+    q.erase("limit");
+
+    q["provider"] = "tavily";
+    J row = {{"url", "https://example.org/a"}, {"content", "東京"}, {"score", 0.3},
+             {"published_date", "Tue, 11 Mar 2025 17:00:00 GMT"}, {"raw_content", "private"}};
+    q["data"] = {{"answer", "private"}, {"results", J::array({row})}};
+    r = request(q);
+    CHECK(r.at("results").at(0).at("text") == "東京" && r.dump().find("private") == S::npos);
+    CHECK(r.at("results").at(0).at("publishedDate") == row.at("published_date"));
+    q["provider"] = "brave";
+    q["data"] = J::parse(R"({"web":{"results":[{"title":"Web","url":"https://example.org",
+        "description":"A + B", "age":"yesterday","page_age":"2026-12-23T00:00:00Z",
+        "page_fetched":"private"}]},"news":{"results":[{"title":"private"}]}})");
+    r = request(q);
+    CHECK(r.at("results").size() == 1 && r.dump().find("private") == S::npos);
+    CHECK(r.at("results").at(0).at("text") == "A + B");
+    CHECK(r.at("results").at(0).at("publishedDate") == "2026-12-23T00:00:00Z");
+    q["data"] = {{"type", "search"}, {"web", nullptr}};
+    CHECK(request(q).at("results").empty());
+    q["data"] = {{"type", "ErrorResponse"}, {"error", {{"detail", "private"}}}};
+    CHECK(request(q).at("error") == "provider_error");
+
+    q["provider"] = "tavily";
+    for (const auto &invalid : J::array({nullptr, false, J::array(), J::object(), "{",
+                                         R"({"results":[],"results":[]})", R"({"results":{}})",
+                                         R"({"results":[{"url":"https://example.org","content":2}]})",
+                                         R"({"detail":"private","results":[]})",
+                                         R"({"error":"private","results":[]})",
+                                         R"({"success":false,"results":[]})",
+                                         R"({"status_code":401,"results":[]})",
+                                         R"({"statusCode":302,"results":[]})",
+                                         S(R"({"results":[]})") + '\0' + R"({"error":"private"})",
+                                         R"({"status":429,"results":[]})"})) {
+        q["data"] = invalid;
+        r = request(q);
+        CHECK(r.at("ok") == false && r.dump().find("private") == S::npos);
+    }
+    q["data"] = {{"results", J::array()}};
+    CHECK(request(q).at("results").empty());
+    for (int i = 0; i < 21; ++i) {
+        row["url"] = "https://example.org/" + std::to_string(i);
+        q["data"]["results"].push_back(row);
+    }
+    CHECK(request(q).at("results").size() == 5 && request(q).at("truncated") == true);
+    q["limit"] = 20;
+    CHECK(request(q).at("results").size() == 20);
+    q["data"]["results"][0]["title"] = S(510, 'x') + "🌊";
+    q["data"]["results"][0]["content"] = S(4095, 'y') + "山";
+    r = request(q);
+    CHECK(r.at("results").at(0).at("title") == S(510, 'x'));
+    CHECK(r.at("results").at(0).at("text") == S(4095, 'y'));
+    for (int i = 21; i < 101; ++i)
+        q["data"]["results"].push_back(row);
+    CHECK(request(q).at("error") == "limit");
+    q["data"]["results"] = J::array();
+    q["data"]["padding"] = S(2 * 1024 * 1024, 'a');
+    CHECK(request(q).at("error") == "limit");
+    q["data"] = q.at("data").dump();
+    CHECK(request(q).at("error") == "limit");
+    q["data"] = {{"results", J::array()}};
+    q["params"] = J::object();
+    CHECK(request(q).at("error") == "unsupported_param");
+    Context ctx(aip_context_new(), aip_context_free);
+    CHECK(request(q, ctx.get()).at("error") == "context_mismatch");
+}
+
 static void routing() {
     auto action = [](J q) {
         q["op"] = "route";
@@ -707,6 +1037,9 @@ int main() {
         stream_framing();
         stream_tools();
         services();
+        web_requests();
+        web_read();
+        web_results();
         routing();
         robust_parsing();
         std::cout << checks.load() << " contract checks passed.\n";

@@ -3,6 +3,7 @@
 #include "routing.hpp"
 #include "services.hpp"
 #include "stream.hpp"
+#include "web.hpp"
 
 namespace {
 using namespace aip;
@@ -39,6 +40,10 @@ template <class Fn> char *checked(Fn &&f) noexcept {
 J execute(const J &o, const ContextPtr &ctx) {
     auto op = mandatory(o, "op");
     if (op == "route") return route(o);
+    if (o.contains("webAction")) {
+        require(!ctx, "context_mismatch");
+        return web::execute(o, op);
+    }
     auto p = provider(o);
     if (op == "models") return models_request(p, o);
     if (op == "event") return live_event(p, o);

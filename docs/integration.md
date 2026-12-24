@@ -45,7 +45,11 @@ Supply the provider's API root **including** the version path when there is one.
 | openai-live | https://api.openai.com/v1 | GPT-Live primary WebSocket |
 | elevenlabs | https://api.elevenlabs.io/v1 | Speech synthesis |
 | deepgram | https://api.deepgram.com | File or streaming transcription |
-| exa | https://api.exa.ai | Search |
+| exa | https://api.exa.ai | Search and page reading |
+| tavily | https://api.tavily.com | Search and page reading |
+| brave | https://api.search.brave.com | Web search |
+
+For [explicit web operations](web.md), use only the documented origin and pass `webAction` on both request and parse. These adapters have no model discovery endpoint.
 
 Use `op: "models"` with the same provider, base URL and credential for catalog discovery. Check whether a model supports the specific operation before selecting it. A catalog result does not prove the credential can generate media. A relay's catalog may differ from the original provider's.
 

@@ -4,7 +4,7 @@ Every example is a request to `aip_call`. Resolve `apiKey` and optional `baseURL
 
 ## Discovering capabilities
 
-Build a GET request with `{"op":"models","provider":"google"}`. Feed the response into `{"op":"parseModels","provider":"google","data":{...}}` to get `{"ok":true,"models":[...]}`. Pass a returned `nextPageToken` (Gemini) or `after` (OpenAI and Anthropic) into the next discovery request. A model list can be public, incomplete, stale, or independent of a subscription. Verify the intended operation before marking a route healthy. Exa has no model list in this adapter.
+Build a GET request with `{"op":"models","provider":"google"}`. Feed the response into `{"op":"parseModels","provider":"google","data":{...}}` to get `{"ok":true,"models":[...]}`. Pass a returned `nextPageToken` (Gemini) or `after` (OpenAI and Anthropic) into the next discovery request. A model list can be public, incomplete, stale, or independent of a subscription. Verify the intended operation before marking a route healthy. The web adapters have no model list.
 
 ## Images
 
@@ -57,6 +57,8 @@ The equivalent OpenAI request uses `provider:"openai-live"` and `model:"gpt-live
 Stop capture when permission is revoked or when the user ends the call. A Gemini duplex WebSocket needs a continuous input timeline while active, including silent frames between turns. On a reconnect event, wait for the existing socket to close and then use `interactionID` from the same service to attach. GPT-Live delegation requires a separate handler in the host.
 
 ## Search
+
+Use [web search and page reading](web.md) for new integrations. These operations select a task with `webAction` and use a common bounded result format. Existing Exa callers can continue to omit `webAction` as shown below.
 
 ```json
 {"op":"request","provider":"exa","model":"auto","query":"Model Context Protocol specification","limit":3,"highlights":true}

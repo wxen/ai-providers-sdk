@@ -11,7 +11,8 @@ A C++17 library with a C interface for local AI applications. Build a provider r
 * OpenAI Responses and Chat Completions, Anthropic Messages, DeepSeek and Gemini. Use a compatible gateway by configuring its API root and a separate credential.
 * Tool definitions in MCP or OpenAI format, incremental SSE decoding, model-specific reasoning effort and isolated, in-memory continuity for multi-step tool calls.
 * Inspect [the actual effort field and output cap](docs/effort.md) before sending, including when custom generation settings are present.
-* Request and response adapters for GPT Image, Gemini Omni and Veo, Gemini Live, GPT-Live, ElevenLabs, Deepgram and Exa. The host supplies media capture, playback and transport.
+* Request and response adapters for GPT Image, Gemini Omni and Veo, Gemini Live, GPT-Live, ElevenLabs and Deepgram. The host supplies media capture, playback and transport.
+* [Search the web](docs/web.md) with Exa, Tavily or Brave. Read one approved HTTPS page with Exa or Tavily. Tavily keyless access requires an explicit choice.
 * Explicit retry and route decisions. Early delivery of complete tool calls is off by default.
 
 ## Build and test

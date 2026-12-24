@@ -28,6 +28,16 @@ int main(void) {
     CHECK(matches(aip_stream_push(NULL, NULL, 0, 1), "\"ok\":false"));
     CHECK(aip_stream_new("{\"provider\":\"missing\"}") == NULL);
     CHECK(aip_context_stream_new(NULL, "{}") == NULL);
+    CHECK(matches(aip_call("{\"op\":\"request\",\"provider\":\"tavily\","
+                            "\"webAction\":\"search\",\"query\":\"docs\",\"keyless\":true}"),
+                  "\"X-Tavily-Access-Mode\":\"keyless\""));
+    CHECK(matches(aip_call("{\"op\":\"parse\",\"provider\":\"brave\",\"webAction\":\"search\","
+                            "\"data\":{\"web\":{\"results\":[{\"url\":\"https://example.org\","
+                            "\"description\":\"snippet\"}]}}}"),
+                  "\"text\":\"snippet\""));
+    CHECK(matches(aip_call("{\"op\":\"request\",\"provider\":\"brave\","
+                            "\"webAction\":\"read\",\"url\":\"https://example.org\"}"),
+                  "\"unsupported_operation\""));
     aip_context *ctx = aip_context_new();
     CHECK(ctx != NULL);
     CHECK(aip_context_stream_new(ctx, "{\"provider\":\"deepseek\"}") == NULL);
