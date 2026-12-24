@@ -10,6 +10,7 @@
 
 * 支持 OpenAI Responses 和 Chat Completions、Anthropic Messages、DeepSeek 与 Gemini。兼容网关可分别配置接口根地址和独立凭证。
 * 支持 MCP 和 OpenAI 工具定义、SSE 增量解析、按模型映射思考深度。连续工具调用需要的服务商状态只保留在隔离的内存中。
+* 可查看[实际发送的思考参数与输出上限](docs/effort.md)，并在发送前发现已知的不兼容配置。
 * 提供 GPT Image、Gemini Omni 与 Veo、Gemini Live、GPT-Live、ElevenLabs、Deepgram、Exa 的请求和响应适配。应用负责媒体采集、播放和网络传输。
 * 显式判断重试及路由切换条件。流式响应中提前交付完整工具调用的选项默认关闭。
 

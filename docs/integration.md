@@ -51,7 +51,7 @@ Use `op: "models"` with the same provider, base URL and credential for catalog d
 
 ### Model controls
 
-The SDK recognizes `effort` values `auto`, `none`, `low`, `medium`, `high`, `xhigh`, and `max`. Auto leaves the provider default untouched. Model-specific fields are emitted for recognized families. For other models, the host can use its own prompt policy. The response's `appliedEffort` reports the effective native mapping or `auto`. A user-controlled capability override should be specific to the model and endpoint. Treat `maxTokens` as a cap on output, which can include reasoning tokens. Set a larger cap for high-effort work.
+The SDK recognizes `effort` values `auto`, `none`, `low`, `medium`, `high`, `xhigh`, and `max`. Auto leaves the provider default untouched. Model-specific fields are emitted for recognized families. For other models, the host can use its own prompt policy. Check the final [effort fields and compatibility issues](effort.md) before sending. The normalized `appliedEffort` can be a named level, `budget` for a numeric setting, or `auto` when a native level is absent. A user-controlled capability override should be specific to the model and endpoint. Treat `maxTokens` as a cap on output, which can include reasoning tokens. Set a larger cap for high-effort work.
 
 ### Conversations and tools
 

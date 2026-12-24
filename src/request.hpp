@@ -4,40 +4,84 @@
 #include "common.hpp"
 
 namespace aip {
+// Only match documented IDs and dated snapshots. Private deployments can
+// specify their own fields through params.
+inline View effort_model(View model) {
+    for (size_t n : {size_t(10), size_t(8)}) {
+        if (model.size() <= n || model[model.size() - n - 1] != '-') continue;
+        auto tail = model.substr(model.size() - n);
+        bool date = true;
+        for (size_t i = 0; i < n && date; ++i) {
+            bool separator = n == 10 && (i == 4 || i == 7);
+            date = separator ? tail[i] == '-' : tail[i] >= '0' && tail[i] <= '9';
+        }
+        if (date) return model.substr(0, model.size() - n - 1);
+    }
+    return model;
+}
+inline bool gpt_six(View m) {
+    return one_of(m, {"gpt-6-astra", "gpt-6-luna", "gpt-6.1-sol", "gpt-6.1-terra", "gpt-6.2-astra",
+                      "gpt-6.2-sol", "gpt-6.3-astra"});
+}
+inline bool gpt_pro(View m) {
+    return one_of(m, {"gpt-5-pro", "gpt-5.2-pro", "gpt-5.4-pro", "gpt-5.5-pro"});
+}
+inline bool claude_opt_in(View m) {
+    return one_of(m, {"claude-opus-4-6", "claude-sonnet-4-6", "claude-opus-4-7", "claude-opus-4-8"});
+}
+inline bool flash_budget(View m) {
+    return one_of(m, {"gemini-2.5-flash-lite", "gemini-2.5-flash-lite-preview-09-2025"});
+}
 inline String map_effort(Provider p, View model, View effort) {
     require(one_of(effort, {"auto", "none", "low", "medium", "high", "xhigh", "max"}),
             "invalid_effort");
     if (effort == "auto") return "auto";
-    if (p == Provider::DeepSeek && starts(model, "deepseek-")) {
+    auto m = effort_model(model);
+    if (p == Provider::DeepSeek && one_of(m, {"deepseek-flash", "deepseek-v4-pro", "deepseek-v4-flash",
+                                              "deepseek-v4-flash-vision-exp"}))
         return one_of(effort, {"medium", "xhigh"}) ? "high" : String(effort);
-    }
-    if (p == Provider::Messages && starts(model, "claude-")) {
-        bool five = starts(model, "claude-opus-5") || starts(model, "claude-sonnet-5") ||
-                    starts(model, "claude-haiku-5") || starts(model, "claude-fable-5");
-        bool four = model.find("-4-6") != View::npos || model.find("-4-7") != View::npos ||
-                    model.find("-4-8") != View::npos;
-        if (!(five || four)) return "auto";
+    if (p == Provider::Messages &&
+        (m == "claude-opus-4-5" || claude_opt_in(m) ||
+         one_of(m, {"claude-opus-5", "claude-opus-5-5", "claude-opus-5-6", "claude-sonnet-5",
+                    "claude-sonnet-5-5", "claude-sonnet-5-6", "claude-haiku-5-5", "claude-fable-5",
+                    "claude-fable-5-1", "claude-fable-5-2", "claude-mythos-preview", "claude-mythos-5",
+                    "claude-mythos-5-1", "claude-mythos-5-2"}))) {
         if (effort == "none") return "low";
-        if (model.find("-4-6") != View::npos && effort == "xhigh") return "high";
+        if (m == "claude-opus-4-5" && one_of(effort, {"xhigh", "max"})) return "high";
+        if ((ends(m, "-4-6") || m == "claude-mythos-preview") && effort == "xhigh") return "high";
         return String(effort);
     }
     if (p == Provider::Responses || p == Provider::Chat) {
-        if (starts(model, "gpt-6")) {
-            if (effort == "none") return "low";
+        if (gpt_six(m)) {
+            if (effort == "none" && !one_of(m, {"gpt-6-luna", "gpt-6.1-terra"})) return "low";
             if (effort == "max" && p == Provider::Chat) return "xhigh";
             return String(effort);
         }
-        if (starts(model, "gpt-5") || starts(model, "o3") || starts(model, "o4")) {
-            if (effort == "none") return "low";
-            if (one_of(effort, {"xhigh", "max"}))
-                return starts(model, "gpt-5.") && !starts(model, "gpt-5.1") ? "xhigh" : "high";
-            return String(effort);
+        if (m == "gpt-5-pro") return "high";
+        if (gpt_pro(m) && one_of(effort, {"low", "none"})) return "medium";
+        if (gpt_pro(m) || one_of(m, {"gpt-5.1-codex-max", "gpt-5.2", "gpt-5.2-codex", "gpt-5.3-codex",
+                                     "gpt-5.4", "gpt-5.4-mini", "gpt-5.4-nano", "gpt-5.5"})) {
+            if (effort == "none" && m.find("-codex") != View::npos) return "low";
+            return effort == "max" ? "xhigh" : String(effort);
+        }
+        if (one_of(m, {"gpt-5", "gpt-5-mini", "gpt-5-nano", "gpt-5-codex", "gpt-5.1", "gpt-5.1-codex",
+                       "gpt-5.1-codex-mini", "o1", "o3", "o3-mini", "o4-mini"})) {
+            if (effort == "none" && m != "gpt-5.1") return "low";
+            return one_of(effort, {"xhigh", "max"}) ? "high" : String(effort);
         }
     }
-    if (p == Provider::Gemini && (starts(model, "gemini-3") || starts(model, "gemini-4"))) {
-        if (effort == "none") return "low";
-        if (one_of(effort, {"xhigh", "max"})) return "high";
-        if (effort == "medium" && starts(model, "gemini-3-pro")) return "high";
+    if (p == Provider::Gemini) {
+        bool extended = one_of(m, {"gemini-4-neon", "gemini-4-hydrogen", "gemini-helium"});
+        if (!extended && !flash_budget(m) &&
+            !one_of(m, {"gemini-3-pro", "gemini-3-pro-preview", "gemini-3.1-pro-preview",
+                        "gemini-3.1-pro-preview-customtools", "gemini-3-flash-preview",
+                        "gemini-3.1-flash-lite", "gemini-3.5-flash", "gemini-3.5-flash-lite",
+                        "gemini-3.6-flash", "gemini-3.8-flash", "gemini-4-carbon", "gemini-4-argon"}))
+            return "auto";
+        if (effort == "none") return flash_budget(m) ? "none" : "low";
+        if (flash_budget(m) && effort == "max") return "max";
+        if (one_of(effort, {"xhigh", "max"})) return extended ? "xhigh" : "high";
+        if (effort == "medium" && starts(m, "gemini-3-pro")) return "high";
         return String(effort);
     }
     return "auto";
@@ -301,10 +345,108 @@ struct Conversation {
         }
     }
 };
+// Preserve SDK defaults when the caller adds an adjacent format, sampling
+// or summary setting. An explicit override remains authoritative.
+inline void chat_params(Provider p, const J &o, J &body, bool direct) {
+    J extras = J::object();
+    apply_params(o, extras);
+    if (extras.empty()) return;
+    if (direct && p == Provider::Gemini) {
+        for (auto key : {"temperature", "seed", "top_p", "top_k", "frequency_penalty",
+                         "presence_penalty", "max_tokens", "max_completion_tokens"}) {
+            if (!extras.contains(key)) continue;
+            auto dest = one_of(key, {"max_tokens", "max_completion_tokens"}) ? "maxOutputTokens"
+                        : View(key) == "top_p"                               ? "topP"
+                        : View(key) == "top_k"                               ? "topK"
+                        : View(key) == "frequency_penalty"                   ? "frequencyPenalty"
+                        : View(key) == "presence_penalty"                    ? "presencePenalty"
+                                                                             : key;
+            auto &config = extras["generationConfig"];
+            require(!config.contains(dest), "conflicting_params");
+            config[dest] = std::move(extras[key]);
+            extras.erase(key);
+        }
+    } else if (direct) {
+        auto dest = p == Provider::Responses                             ? "max_output_tokens"
+                    : p == Provider::Chat && !flag(o, "legacyMaxTokens") ? "max_completion_tokens"
+                                                                         : "max_tokens";
+        for (auto key : {"max_tokens", "max_completion_tokens"}) {
+            if (View(key) == dest || !extras.contains(key)) continue;
+            require(!extras.contains(dest), "conflicting_params");
+            extras[dest] = std::move(extras[key]);
+            extras.erase(key);
+        }
+    }
+    for (auto &[key, value] : extras.items()) {
+        if (value.is_object() &&
+            one_of(key, {"reasoning", "output_config", "generationConfig", "thinking"}) &&
+            body.contains(key)) {
+            if (key == "generationConfig" && get(value, "thinkingConfig").contains("thinkingBudget"))
+                body[key].erase("thinkingConfig");
+            body[key].update(value, true);
+        } else {
+            body[key] = std::move(value);
+        }
+    }
+}
+
+inline String effort_issue(Provider p, View m, const J &body, View effort) {
+    if (p == Provider::Responses || p == Provider::Chat) {
+        if (p == Provider::Chat && (gpt_pro(m) || m == "gpt-5.1-codex-max"))
+            return "responses_required";
+        if (p == Provider::Chat && gpt_six(m) && body.contains("tools") &&
+            !(m == "gpt-6-luna" && effort == "none"))
+            return "responses_tools";
+        if (m == "gpt-6.3-astra" && str(get(body, "reasoning"), "mode") == "pro")
+            return "unsupported_pro";
+        bool fixed_sampling = one_of(m, {"gpt-5", "gpt-5-mini", "gpt-5-nano"});
+        bool optional_reasoning = one_of(m, {"gpt-5.1", "gpt-5.2", "gpt-5.4"});
+        if (fixed_sampling || (gpt_six(m) && effort != "none") ||
+            (optional_reasoning && !one_of(effort, {"auto", "none"}))) {
+            if (body.contains("temperature")) return "effort_temperature";
+            if (body.contains("top_p")) return "effort_top_p";
+            if (body.contains("logprobs") || body.contains("top_logprobs")) return "effort_logprobs";
+        }
+    } else if (p == Provider::Messages) {
+        auto mode = str(get(body, "thinking"), "type");
+        bool restricted = one_of(m, {"claude-opus-5-5", "claude-opus-5-6", "claude-sonnet-5-5",
+                                     "claude-sonnet-5-6", "claude-fable-5-1", "claude-fable-5-2",
+                                     "claude-mythos-5-1", "claude-mythos-5-2"});
+        // The Messages adapter sends anthropic-version 2023-06-01.
+        bool modern =
+            restricted || one_of(m, {"claude-haiku-5-5", "claude-opus-5", "claude-sonnet-5",
+                                     "claude-fable-5", "claude-mythos-5", "claude-mythos-preview",
+                                     "claude-opus-4-7", "claude-opus-4-8"});
+        bool legacy_thinking = one_of(m, {"claude-opus-4-6", "claude-sonnet-4-6", "claude-opus-4-5",
+                                          "claude-haiku-4-5"}) &&
+                               one_of(mode, {"adaptive", "enabled"});
+        if (modern || legacy_thinking) {
+            if (body.contains("temperature") && body.at("temperature") != 1)
+                return "effort_temperature";
+            if (body.contains("top_k")) return "effort_top_k";
+            const auto &top = get(body, "top_p");
+            if (!top.is_null() && (modern ? top != 0.99 : !top.is_number() || top < 0.95 || top > 1))
+                return "effort_top_p";
+        }
+        if (restricted && one_of(str(get(body, "tool_choice"), "type"), {"any", "tool"}))
+            return "unsupported_forced_tool";
+        if (restricted && !mode.empty() && mode != "adaptive" &&
+            !(m == "claude-sonnet-5-5" && mode == "between_tools" && !one_of(effort, {"max", "xhigh"})))
+            return "adaptive_required";
+        if (one_of(m, {"claude-opus-5", "claude-haiku-5-5"}) && mode == "disabled" &&
+            one_of(effort, {"max", "xhigh"}))
+            return "adaptive_required";
+    }
+    return {};
+}
+
 inline J chat_request(Provider p, const J &o, const ContextPtr &ctx) {
     auto model = mandatory(o, "model");
     require(model.size() <= 512 && std::none_of(model.begin(), model.end(), control), "invalid_model");
-    auto effort = map_effort(p, model, str(o, "effort", "auto"));
+    auto requested = str(o, "effort", "auto");
+    auto effort = map_effort(p, model, requested);
+    auto m = effort_model(model);
+    bool direct = base_url(p, o) == default_base(p);
     auto tools = tools_for(p, o);
     Conversation chat(p, o, ctx, !tools.empty());
     bool stream = flag(o, "stream");
@@ -318,7 +460,7 @@ inline J chat_request(Provider p, const J &o, const ContextPtr &ctx) {
             body["systemInstruction"] = {{"parts", J::array({{{"text", chat.system}}})}};
         body["contents"] = std::move(chat.items);
         if (max_tokens) body["generationConfig"]["maxOutputTokens"] = max_tokens;
-        if (effort != "auto") {
+        if (effort != "auto" && !flash_budget(m)) {
             auto upper = effort;
             for (char &c : upper)
                 c = char(c - 'a' + 'A');
@@ -340,7 +482,10 @@ inline J chat_request(Provider p, const J &o, const ContextPtr &ctx) {
                 path = "/messages";
                 if (!chat.system.empty()) body["system"] = chat.system;
                 body["max_tokens"] = max_tokens ? max_tokens : 8192;
-                if (effort != "auto") body["output_config"]["effort"] = effort;
+                if (effort != "auto") {
+                    body["output_config"]["effort"] = effort;
+                    if (claude_opt_in(m) && requested != "none") body["thinking"]["type"] = "adaptive";
+                }
             } else {
                 path = "/chat/completions";
                 if (!chat.system.empty())
@@ -353,7 +498,7 @@ inline J chat_request(Provider p, const J &o, const ContextPtr &ctx) {
                 if (effort != "auto") {
                     if (p == Provider::DeepSeek)
                         body["thinking"]["type"] = effort == "none" ? "disabled" : "enabled";
-                    if (effort != "none") body["reasoning_effort"] = effort;
+                    if (p == Provider::Chat || effort != "none") body["reasoning_effort"] = effort;
                 }
                 if (stream && flag(o, "includeUsage")) body["stream_options"]["include_usage"] = true;
             }
@@ -361,9 +506,98 @@ inline J chat_request(Provider p, const J &o, const ContextPtr &ctx) {
         }
     }
     if (!tools.empty()) body["tools"] = std::move(tools);
-    apply_params(o, body);
+    chat_params(p, o, body, direct);
+    // Gemini 2.5 Flash-Lite accepts budgets instead of named levels.
+    // These presets reserve at least one quarter for the visible output.
+    if (p == Provider::Gemini && flash_budget(m) && effort != "auto") {
+        const auto &config = get(body, "generationConfig");
+        const auto &options = get(config, "thinkingConfig");
+        if (!options.contains("thinkingBudget") && !options.contains("thinkingLevel")) {
+            int limit = integer(config, "maxOutputTokens", 0, 1, 16777216);
+            int target = effort == "low"      ? 512
+                         : effort == "medium" ? 1024
+                         : effort == "high"   ? 2048
+                                              : 3072;
+            if (limit) target = std::min(target, limit * 3 / 4);
+            if (effort == "none" || target >= 512)
+                body["generationConfig"]["thinkingConfig"]["thinkingBudget"] =
+                    effort == "none" ? 0 : target;
+        }
+    }
+    // Derive metadata from the finished request, never the pre-override plan.
+    auto &config = get(body, "generationConfig");
+    auto &thinking = get(config, "thinkingConfig");
+    const auto &extra = get(o, "params");
+    String field, value;
+    bool custom = false;
+    if (p == Provider::Gemini) {
+        const auto &params = get(get(extra, "generationConfig"), "thinkingConfig");
+        custom = params.contains("thinkingLevel") || params.contains("thinkingBudget");
+        if (thinking.contains("thinkingBudget")) {
+            require(!thinking.contains("thinkingLevel"), "conflicting_params");
+            field = "generationConfig.thinkingConfig.thinkingBudget";
+            value = std::to_string(integer(thinking, "thinkingBudget", -1, -1, 16777216));
+        } else {
+            field = "generationConfig.thinkingConfig.thinkingLevel";
+            value = str(thinking, "thinkingLevel");
+        }
+    } else if (p == Provider::Responses || p == Provider::Messages) {
+        auto key = p == Provider::Messages ? "output_config" : "reasoning";
+        field = String(key) + ".effort";
+        value = str(get(body, key), "effort");
+        custom = get(extra, key).contains("effort");
+    } else {
+        field = "reasoning_effort";
+        value = str(body, "reasoning_effort");
+        custom = extra.contains("reasoning_effort");
+        if (p == Provider::DeepSeek && custom && value == "none") {
+            require(str(get(extra, "thinking"), "type") != "enabled", "conflicting_params");
+            body["thinking"]["type"] = "disabled";
+        }
+        if (p == Provider::DeepSeek && str(get(body, "thinking"), "type") == "disabled") {
+            field = "thinking.type";
+            value = "disabled";
+            require(!custom || get(extra, "reasoning_effort") == "none", "conflicting_params");
+            custom = extra.contains("thinking") || custom;
+            body.erase("reasoning_effort");
+        }
+    }
+    String sent = value;
+    for (char &c : sent)
+        if (c >= 'A' && c <= 'Z') c = char(c - 'A' + 'a');
+    if (ends(field, "thinkingBudget")) sent = value == "0" ? "none" : "budget";
+    if (sent == "disabled") sent = "none";
+    if (sent.empty()) sent = "auto";
+    if (p == Provider::DeepSeek && direct) {
+        if (one_of(sent, {"medium", "xhigh"})) sent = "high";
+        if (sent == "minimal") sent = "low";
+    }
+    String origin = custom              ? "custom"
+                    : value.empty()     ? (requested == "auto" ? "default" : "unmapped")
+                    : sent == requested ? "native"
+                                        : "mapped";
+    if (p == Provider::Gemini && flash_budget(m) && effort != "auto" && value.empty() && !custom)
+        origin = "limited";
+    auto issue = direct ? effort_issue(p, m, body, sent) : String();
+    auto cap = p == Provider::Gemini                    ? get(config, "maxOutputTokens")
+               : p == Provider::Responses               ? get(body, "max_output_tokens")
+               : body.contains("max_completion_tokens") ? get(body, "max_completion_tokens")
+                                                        : get(body, "max_tokens");
+    auto mode = p == Provider::Messages || p == Provider::DeepSeek ? str(get(body, "thinking"), "type")
+                                                                   : String();
     auto result = http(p, o, path, std::move(body));
-    result["appliedEffort"] = effort;
+    if (!mode.empty()) result["thinkingType"] = mode;
+    result["appliedEffort"] = sent;
+    result["effortSource"] = origin;
+    if (!value.empty()) {
+        result["effortField"] = field;
+        result["effortValue"] = value;
+    }
+    if (cap.is_number_integer() && cap > 0)
+        result["outputLimit"] = cap;
+    else if (!cap.is_null() && direct && issue.empty())
+        issue = "invalid_output_limit";
+    if (!issue.empty()) result["compatibilityIssue"] = issue;
     if (ctx) ctx->bind(p, o);
     return result;
 }

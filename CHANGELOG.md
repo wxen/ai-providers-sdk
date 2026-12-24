@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+* Report the final serialized effort, output limit and compatibility issues. Keep adjacent custom request settings, add adaptive thinking where required and support named Gemini levels and Flash-Lite numeric budgets. See [effort fields](docs/effort.md).
+
 * 2026-12-24 UTC — Add read-only Linux, macOS and Windows CI for synthetic provider contracts, C ABI compatibility, static and shared builds, and package installation.
 * Parse Gemini video responses directly from Interactions steps and ignore video inputs from earlier turns.
 

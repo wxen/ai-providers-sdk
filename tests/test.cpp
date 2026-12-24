@@ -134,6 +134,151 @@ static void input_validation() {
     q["messages"].push_back({{"role", "tool"}, {"tool_call_id", "01"}, {"content", "bad"}});
     CHECK(request(q).at("error") == "unexpected_tool_result");
 }
+static void effort_controls() {
+    // Adjacent custom settings must preserve an existing effort and token cap.
+    J q = spec("openai-responses", "gpt-6.3-astra");
+    q["effort"] = "max";
+    q["maxTokens"] = 4096;
+    q["params"] = {{"reasoning", {{"summary", "auto"}}},
+                   {"text", {{"format", {{"type", "json_object"}}}}}};
+    auto r = request(q);
+    CHECK(r["body"]["reasoning"]["effort"] == "max");
+    CHECK(r["body"]["reasoning"]["summary"] == "auto");
+    CHECK(r["body"]["text"]["format"]["type"] == "json_object");
+    CHECK(r["outputLimit"] == 4096);
+    CHECK(r["appliedEffort"] == "max" && r["effortSource"] == "native");
+    q["params"]["reasoning"]["effort"] = "low";
+    r = request(q);
+    CHECK(r["effortSource"] == "custom" && r["effortValue"] == "low");
+    CHECK(r["appliedEffort"] == "low" && r["body"]["reasoning"]["effort"] == "low");
+    q["params"] = {{"reasoning", {{"mode", "pro"}}}};
+    CHECK(request(q)["compatibilityIssue"] == "unsupported_pro");
+    q["params"] = {{"max_tokens", 1024}};
+    r = request(q);
+    CHECK(r["body"]["max_output_tokens"] == 1024 && r["outputLimit"] == 1024);
+    CHECK(!r["body"].contains("max_tokens"));
+    q["params"]["max_completion_tokens"] = 4096;
+    CHECK(request(q)["error"] == "conflicting_params");
+    q["params"] = {{"max_tokens", -1}};
+    CHECK(request(q)["compatibilityIssue"] == "invalid_output_limit");
+
+    q["tools"] = J::array({weather()});
+    q.erase("params");
+    CHECK(!request(q).contains("compatibilityIssue"));
+    q["provider"] = "openai";
+    r = request(q);
+    CHECK(r["compatibilityIssue"] == "responses_tools");
+    CHECK(r["body"]["tools"].size() == 1 && r["effortValue"] == "xhigh");
+    q["baseURL"] = "https://gateway.invalid/v1";
+    CHECK(!request(q).contains("compatibilityIssue"));
+    q.erase("baseURL");
+    q["model"] = "gpt-6-luna";
+    q["effort"] = "none";
+    r = request(q);
+    CHECK(!r.contains("compatibilityIssue") && r["body"]["reasoning_effort"] == "none");
+    q["model"] = "gpt-5.4-pro";
+    CHECK(request(q)["compatibilityIssue"] == "responses_required");
+    q["model"] = "gpt-5.4";
+    q["effort"] = "medium";
+    q["params"] = {{"temperature", 0.5}};
+    CHECK(request(q)["compatibilityIssue"] == "effort_temperature");
+    q["params"] = {{"top_p", 0.8}};
+    CHECK(request(q)["compatibilityIssue"] == "effort_top_p");
+    q["effort"] = "none";
+    CHECK(!request(q).contains("compatibilityIssue"));
+    q["effort"] = "auto";
+    CHECK(!request(q).contains("compatibilityIssue"));
+    q["model"] = "gpt-5-mini";
+    CHECK(request(q)["compatibilityIssue"] == "effort_top_p");
+    q["model"] = "gpt-5.2";
+    CHECK(!request(q).contains("compatibilityIssue"));
+    q["effort"] = "high";
+    CHECK(request(q)["compatibilityIssue"] == "effort_top_p");
+    q["effort"] = "low";
+    q["params"] = {{"reasoning_effort", "high"}};
+    r = request(q);
+    CHECK(r["effortSource"] == "custom" && r["appliedEffort"] == "high");
+    q["effort"] = "unknown";
+    CHECK(request(q)["error"] == "invalid_effort");
+
+    q = spec("anthropic", "claude-opus-4-8");
+    q["effort"] = "high";
+    q["params"] = {
+        {"output_config", {{"format", {{"type", "json_schema"}, {"schema", {{"type", "object"}}}}}}}};
+    r = request(q);
+    CHECK(r["body"]["output_config"]["effort"] == "high");
+    CHECK(r["body"]["output_config"]["format"]["type"] == "json_schema");
+    CHECK(r["body"]["thinking"]["type"] == "adaptive");
+    q["model"] = "claude-opus-5-6";
+    CHECK(!request(q)["body"].contains("thinking"));
+    q["params"] = {{"temperature", 1}, {"top_p", 0.99}};
+    CHECK(!request(q).contains("compatibilityIssue"));
+    q["params"]["top_p"] = 1.0;
+    CHECK(request(q)["compatibilityIssue"] == "effort_top_p");
+    q["params"] = {{"top_k", 4}};
+    CHECK(request(q)["compatibilityIssue"] == "effort_top_k");
+    q["params"] = {{"temperature", 0.7}};
+    CHECK(request(q)["compatibilityIssue"] == "effort_temperature");
+    q["params"] = {{"thinking", {{"type", "disabled"}}}};
+    CHECK(request(q)["compatibilityIssue"] == "adaptive_required");
+    q["params"] = {{"tool_choice", {{"type", "any"}}}};
+    q["tools"] = J::array({weather()});
+    CHECK(request(q)["compatibilityIssue"] == "unsupported_forced_tool");
+    q["params"]["tool_choice"]["type"] = "auto";
+    CHECK(!request(q).contains("compatibilityIssue"));
+    q["model"] = "claude-sonnet-4-6";
+    q["effort"] = "xhigh";
+    CHECK(request(q)["appliedEffort"] == "high");
+
+    q = spec("google", "gemini-4-neon");
+    q["maxTokens"] = 4096;
+    q["effort"] = "max";
+    q["params"] = {{"top_p", 0.9},
+                   {"generationConfig",
+                    {{"temperature", 0.7},
+                     {"responseMimeType", "application/json"},
+                     {"thinkingConfig", {{"includeThoughts", false}}}}}};
+    r = request(q);
+    auto config = r["body"]["generationConfig"];
+    CHECK(config["topP"] == 0.9 && config["temperature"] == 0.7 && config["maxOutputTokens"] == 4096);
+    CHECK(config["responseMimeType"] == "application/json");
+    CHECK(config["thinkingConfig"]["thinkingLevel"] == "XHIGH");
+    CHECK(config["thinkingConfig"]["includeThoughts"] == false);
+    CHECK(r["effortValue"] == "XHIGH" && r["appliedEffort"] == "xhigh");
+    q["params"]["generationConfig"]["thinkingConfig"]["thinkingBudget"] = 1024;
+    r = request(q);
+    CHECK(!r["body"]["generationConfig"]["thinkingConfig"].contains("thinkingLevel"));
+    CHECK(r["effortSource"] == "custom" && r["effortValue"] == "1024");
+    q["params"]["generationConfig"]["thinkingConfig"]["thinkingLevel"] = "LOW";
+    CHECK(request(q)["error"] == "conflicting_params");
+    q["model"] = "gemini-2.5-flash-lite";
+    q["params"] = {{"max_tokens", 1024}};
+    r = request(q);
+    CHECK(r["outputLimit"] == 1024 && r["effortValue"] == "768");
+    q["params"] = {{"max_tokens", 512}};
+    r = request(q);
+    CHECK(r["effortSource"] == "limited" && !r.contains("effortValue"));
+
+    q = spec("deepseek", "deepseek-flash");
+    q["effort"] = "max";
+    q["params"] = {{"thinking", {{"type", "disabled"}}}};
+    r = request(q);
+    CHECK(!r["body"].contains("reasoning_effort") && r["thinkingType"] == "disabled");
+    CHECK(r["effortSource"] == "custom" && r["appliedEffort"] == "none");
+    q["params"]["reasoning_effort"] = "high";
+    CHECK(request(q)["error"] == "conflicting_params");
+    q["params"] = {{"reasoning_effort", "medium"}};
+    r = request(q);
+    CHECK(r["effortValue"] == "medium" && r["appliedEffort"] == "high");
+
+    q = spec("openai", "gpt-60-private");
+    q["effort"] = "high";
+    r = request(q);
+    CHECK(!r["body"].contains("reasoning_effort") && r["effortSource"] == "unmapped");
+    q["effort"] = "auto";
+    CHECK(request(q)["effortSource"] == "default");
+}
+
 static void formats() {
     J q = spec("anthropic", "claude-opus-5-6");
     q["baseURL"] = "https://example.test/anthropic";
@@ -557,6 +702,7 @@ int main() {
     try {
         input_validation();
         formats();
+        effort_controls();
         continuity();
         stream_framing();
         stream_tools();
