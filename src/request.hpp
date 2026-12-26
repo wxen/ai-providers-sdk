@@ -3,6 +3,7 @@
 
 #include "common.hpp"
 #include "messages.hpp"
+#include "responses.hpp"
 
 namespace aip {
 // Only match documented IDs and dated snapshots. Private deployments can
@@ -244,6 +245,8 @@ struct Conversation {
             }
             require(role == "user" || role == "assistant", "invalid_role");
             require(waiting.empty(), "missing_tool_result");
+            if (p == Provider::Responses)
+                require(!m.contains("calls") || !m.contains("tool_calls"), "invalid_calls");
             auto calls = normalized_calls(m);
             require(calls.empty() || role == "assistant", "invalid_calls");
             for (const auto &c : calls)
@@ -305,8 +308,10 @@ struct Conversation {
                 item["reasoning_content"] = state.at("reasoning_content");
             items.push_back(std::move(item));
         } else if (p == Provider::Responses) {
-            for (const auto &r : get(state, "reasoning"))
-                items.push_back(r);
+            if (state.contains("response_items")) {
+                responses::restore(items, state.at("response_items"), content);
+                return;
+            }
             if (text || content.is_array()) {
                 if (text)
                     items.push_back({{"role", role}, {"content", content}});
@@ -597,6 +602,7 @@ inline J chat_request(Provider p, const J &o, const ContextPtr &ctx) {
     }
     if (!tools.empty()) body["tools"] = std::move(tools);
     chat_params(p, o, body, direct);
+    if (p == Provider::Responses) require(!flag(body, "background"), "reserved_param");
     if (flag(o, "finishOnly")) {
         // Keep the original tool schemas and opaque continuation context on the
         // terminal DeepSeek round. Removing the menu changes the wire protocol.
@@ -697,6 +703,7 @@ inline J chat_request(Provider p, const J &o, const ContextPtr &ctx) {
         issue = "invalid_output_limit";
     if (!issue.empty()) result["compatibilityIssue"] = issue;
     if (ctx) ctx->bind(p, o);
+    if (p == Provider::Responses) responses::prepare(ctx, o);
     if (p == Provider::Messages)
         messages::prepare(ctx, o, result, messages::supports(m, direct, result.at("body"), get(o, "tools")));
     return result;

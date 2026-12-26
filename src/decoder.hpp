@@ -3,6 +3,7 @@
 
 #include "common.hpp"
 #include "message_response.hpp"
+#include "responses.hpp"
 #include <atomic>
 
 namespace aip {
@@ -63,6 +64,7 @@ class Decoder {
     J state = J::object();
     J usage = J::object();
     std::unique_ptr<messages::Blocks> message_frame;
+    std::unique_ptr<responses::Frame> response_frame;
     size_t continuation_bytes = 0;
     J out = normalized_result();
     String chunk, stop;
@@ -282,91 +284,17 @@ class Decoder {
             require(!type.empty(), "invalid_response");
     }
 
-    void reasoning_item(const J &item) {
-        if (!context || !get(item, "encrypted_content").is_string()) return;
-        J r = {{"type", "reasoning"},
-               {"encrypted_content", item.at("encrypted_content")},
-               {"summary", J::array()}};
-        copy_key(item, r, "id");
-        charge(r.at("encrypted_content").get_ref<const String &>().size());
-        state["reasoning"].push_back(std::move(r));
-    }
-    void responses_snapshot(const J &response) {
-        require(response.is_object(), "invalid_response");
-        auto status = str(response, "status", "completed");
-        if (status == "failed" || status == "cancelled") throw Failure{"provider_error"};
-        if (status == "incomplete") {
-            auto reason = str(get(response, "incomplete_details"), "reason");
-            reject_or_limit(reason);
-            if (!refused) truncated = true;
-        }
-        const bool need_text = !any_text;
-        int index = 0;
-        const auto &items = get(response, "output");
-        if (!items.is_null()) {
-            require(items.is_array(), "invalid_response");
-            // The completed snapshot is authoritative for continuity items.
-            if (context) state.erase("reasoning");
-            for (const auto &item : items) {
-                auto kind = str(item, "type");
-                if (kind == "message") {
-                    for (const auto &part : get(item, "content")) {
-                        if (str(part, "type") == "output_text" && need_text) text(str(part, "text"));
-                        if (str(part, "type") == "refusal") {
-                            refused = true;
-                            if (need_text) text(str(part, "refusal"));
-                        }
-                    }
-                } else if (kind == "function_call" && !truncated && !refused) {
-                    auto &target = slot(index);
-                    identify(target, str(item, "call_id"), str(item, "name"));
-                    complete(target, str(item, "arguments"));
-                } else if (kind == "reasoning")
-                    reasoning_item(item);
-                ++index;
-            }
-        }
-        if (!any_text && response.contains("output_text")) text(str(response, "output_text"));
-        record_usage(get(response, "usage"), usage);
-        if (status == "in_progress" || status == "queued") return;
-        require(status == "completed" || status == "incomplete", "invalid_response");
-        finish(status);
-    }
     void responses(const J &j) {
-        auto type = str(j, "type");
-        if (type == "response.completed" || type == "response.incomplete") {
-            if (type == "response.incomplete") truncated = true;
-            responses_snapshot(get(j, "response"));
-        } else if (type == "response.failed" || type == "response.cancelled")
-            throw Failure{"provider_error"};
-        else if (type == "response.output_text.delta")
-            text(str(j, "delta"));
-        else if (type == "response.refusal.delta") {
-            refused = true;
-            text(str(j, "delta"));
-        } else if (type == "response.output_item.added" || type == "response.output_item.done") {
-            auto &item = get(j, "item");
-            auto kind = str(item, "type");
-            if (kind == "function_call") {
-                auto &part = slot(integer(j, "output_index", 0, 0, 1000000));
-                identify(part, str(item, "call_id"), str(item, "name"));
-                if (type == "response.output_item.done")
-                    complete(part, str(item, "arguments"));
-                else
-                    add_args(part, str(item, "arguments"));
-            }
-        } else if (type == "response.function_call_arguments.delta" ||
-                   type == "response.function_call_arguments.done") {
-            auto &part = slot(integer(j, "output_index", 0, 0, 1000000));
-            identify(part, str(j, "call_id"), str(j, "name"));
-            if (type == "response.function_call_arguments.delta")
-                add_args(part, str(j, "delta"));
-            else
-                complete(part, str(j, "arguments"));
-        } else if (j.contains("output") || j.contains("output_text") || j.contains("status"))
-            responses_snapshot(j);
-        else
-            require(starts(type, "response."), "invalid_response");
+        auto &frame = *response_frame;
+        frame.event(j, context, early, out["calls"], chunk);
+        if (!frame.terminal.empty()) {
+            const auto &response = j.contains("response") ? j.at("response") : j;
+            record_usage(get(response, "usage"), usage);
+            stop = frame.terminal;
+            done = true;
+        }
+        refused = frame.refused;
+        truncated = frame.truncated;
     }
 
     void gemini(const J &j) {
@@ -413,6 +341,7 @@ class Decoder {
         : p(p), early(early), context(std::move(context)) {
         require(is_chat(p), "unsupported_stream");
         if (this->context) this->context->check(p);
+        if (p == Provider::Responses) response_frame = std::make_unique<responses::Frame>();
         if (p == Provider::Messages) {
             message_frame = std::make_unique<messages::Blocks>();
             if (this->context) {
@@ -487,6 +416,8 @@ class Decoder {
         }
         if (message_frame && message_frame->assistant_bytes)
             out["assistantWireBytes"] = message_frame->assistant_bytes;
+        if (response_frame && response_frame->assistant_bytes)
+            out["assistantWireBytes"] = response_frame->assistant_bytes;
         if (refused) out["refused"] = true;
         out["usage"] = usage;
         auto result = std::move(out);

@@ -316,6 +316,15 @@ struct RequestStamp {
     }
 };
 
+struct ResponseTurn {
+    bool awaiting = false, closed = false;
+    size_t count = 0;
+    String first;
+    RequestStamp credential, instructions;
+    std::vector<RequestStamp> history;
+    std::set<String> ids;
+};
+
 struct MessageTurn {
     enum class Phase { initial, awaiting, paused, results, closed };
     Phase phase = Phase::initial;
@@ -341,6 +350,7 @@ struct Context {
     size_t stored = 0;
     size_t active_streams = 0;
     MessageTurn messages;
+    ResponseTurn responses;
 
     void close_messages() {
         messages = MessageTurn{};

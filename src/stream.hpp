@@ -58,6 +58,7 @@ class EventStream {
         if (ctx) {
             require(ctx->active_streams == 0, "context_busy");
             if (p == Provider::Messages) ctx->check_message_source(settings);
+            if (p == Provider::Responses) responses::check_source(ctx, settings);
         }
         return p;
     }
@@ -73,6 +74,7 @@ class EventStream {
     ~EventStream() {
         if (context) {
             if (context->kind == Provider::Messages && !ended) context->close_messages();
+            if (context->kind == Provider::Responses && !ended) responses::close(context);
             --context->active_streams;
         }
     }
@@ -83,6 +85,7 @@ class EventStream {
             return consume(raw, size, eof);
         } catch (...) {
             if (context && context->kind == Provider::Messages) context->close_messages();
+            if (context && context->kind == Provider::Responses) responses::close(context);
             throw;
         }
     }

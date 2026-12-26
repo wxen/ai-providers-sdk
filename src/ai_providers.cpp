@@ -60,13 +60,15 @@ J execute(const J &o, const ContextPtr &ctx) {
             require(!ctx->active_streams, "context_busy");
             ctx->check_message_source(o);
         }
+        if (ctx && p == Provider::Responses && op == "parse") responses::check_source(ctx, o);
         try {
             const auto &source = get(o, "data");
             J decoded;
             if (source.is_string()) {
                 const auto &raw = source.get_ref<const String &>();
                 if (raw == "[DONE]" && is_chat(p)) {
-                    require(p != Provider::Messages, "truncated_stream");
+                    require(p != Provider::Messages && !(ctx && p == Provider::Responses),
+                            "truncated_stream");
                     auto out = normalized_result();
                     out["done"] = true;
                     return out;
@@ -84,9 +86,12 @@ J execute(const J &o, const ContextPtr &ctx) {
             if (ctx && p == Provider::Messages)
                 require(str(d, "type") == "message" || (str(d, "type").empty() && d.contains("content")),
                         "invalid_response");
-            return decoder.take();
+            auto reply = decoder.take();
+            if (ctx && p == Provider::Responses) require(flag(reply, "done"), "truncated_stream");
+            return reply;
         } catch (...) {
             if (ctx && p == Provider::Messages && op == "parse") ctx->close_messages();
+            if (ctx && p == Provider::Responses && op == "parse") responses::close(ctx);
             throw;
         }
     }
