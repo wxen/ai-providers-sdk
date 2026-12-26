@@ -8,6 +8,8 @@
 
 [DeepSeek 連携](docs/integration.md#deepseek-accounting-and-closure)では、キャッシュ情報が未報告の場合とヒット数ゼロを区別します。最後のリクエストでは、追加のツールを提示せずに取得済みの結果を利用できます。
 
+OpenAI Responses のストリームが HTTP 200 で始まっても、[残高不足を検出](docs/providers.md)できます。ホストアプリは出力や操作の状況を確認し、設定済みの予備キーを使えるか判断します。
+
 ![アプリから SDK を通じて通信層にリクエストが渡され、検証済みの結果が戻ります。](docs/media/flow.ja.svg)
 
 ## 機能

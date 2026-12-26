@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- 2026-12-26 UTC. Classify explicit Responses credit failures as `quota` even in HTTP 200 streams. Previously they collapsed to `provider_error` and an eligible backup key was never considered. Pass the new failure to the existing route decision and respect its replay guard. This does not infer credit from message text, change credentials, or retry a completed action. [Provider contract](docs/providers.md)
+
 - 2026-12-26 UTC. Separate OpenAI Responses cache reads, writes, retention buckets and ordinary input. Add opt-in developer message placement on verified direct GPT-6.2 and GPT-6.3 models and bind it to the tool exchange. See [cache accounting](docs/responses-cache.md).
 
 - Preserve provider item order across stateless Responses tool exchanges and account for the replayed assistant representation.

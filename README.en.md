@@ -8,6 +8,8 @@ A C++17 library with a C interface for local AI applications. Build a provider r
 
 The [DeepSeek integration](docs/integration.md#deepseek-accounting-and-closure) separates missing cache readings from reported zeroes. A final request can use completed results without offering further tools.
 
+[Handle exhausted credit](docs/providers.md) even when an OpenAI Responses stream starts with HTTP 200. The host decides whether a configured backup key can be used safely.
+
 ![Requests flow from the app through the SDK to the transport. Validated results return to the app.](docs/media/flow.en.svg)
 
 ## What it handles
