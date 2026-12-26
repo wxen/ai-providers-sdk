@@ -38,6 +38,8 @@ For [ordinary server-tool pauses](https://platform.claude.com/docs/en/build-with
 
 The SDK enforces a 128-request ceiling per Messages exchange, an 8 MiB serialized continuity budget, 4,096 content blocks per assistant batch, 128 client calls per batch, a 1 MiB streamed tool argument limit and a 2 MiB individual SSE event limit. A beta grant expires locally after 24 hours. The provider can reject it sooner. Hosts should enforce tighter limits and check their aggregate input and output budget independently.
 
+The [streaming protocol](https://platform.claude.com/docs/en/build-with-claude/streaming) uses cumulative output counts. A Messages stream exposes `usage.outputTokens` only at completion with a valid terminal count. An opening estimate, an interim delta or a decreasing count cannot fund a continuation. Input and cache counters may arrive earlier. A host with a hard budget must stop further operations when final usage is missing, zero or outside its allowance, even when the service supplies a valid continuation.
+
 No credential, original prompt, raw response envelope or continuation state belongs in logs, checkpoints, progress summaries, durable memory, exports or sync. The provider request includes sensitive state and headers. Send it only to the bound destination. Keep serialized object order stable for the provider's tool and output configuration. Context fingerprints use byte length and a process-local standard-library hash to catch accidental caller drift. These checks cannot replace host authorization, TLS or revalidation after a wait. Destroying the context ends its logical lifetime. No secure-erasure guarantee is made for process memory.
 
 ## Verification

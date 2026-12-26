@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT
 // All values, including continuation items and endpoint names, are synthetic.
 #include "ai_providers.h"
+#include <array>
 #include <cstdlib>
 #include <iostream>
 #include <memory>
@@ -350,6 +351,40 @@ void ordinary() {
     const auto replay = run(q, ctx);
     CHECK(replay.at("body").at("messages")[1].at("content") == mixed);
     CHECK(replay.at("body").at("messages")[2].at("content").size() == 2);
+}
+
+void streamed_usage() {
+    // A host merging deltas must never see a provisional output count as
+    // authorization to issue a follow-up on a partially metered stream.
+    for (const J &last : std::array<J, 9>{
+             J::object(), J{{"output_tokens", nullptr}}, J{{"output_tokens", -1}},
+             J{{"output_tokens", "17"}}, J{{"output_tokens", 1.5}},
+             J{{"completion_tokens", 19}}, J{{"output_tokens", 3}},
+             J{{"output_tokens", 17}}, J{{"output_tokens", 17}, {"output_tokens_details", {{"output_tokens", 1}}}}}) {
+        auto ctx = fresh();
+        CHECK(run(request(), ctx).at("ok") == true);
+        auto stream = open_stream(ctx);
+        auto start = push(stream, event({{"type", "message_start"},
+            {"message", {{"usage", {{"input_tokens", 23}, {"output_tokens", 1},
+                                   {"cache_read_input_tokens", 7}}}}}}));
+        CHECK(start.at("usage").at("inputTokens") == 23);
+        CHECK(!start.at("usage").contains("outputTokens"));
+        auto interim = push(stream, begin(text("")) + fragment("Visible") + end() +
+            event({{"type", "message_delta"}, {"delta", J::object()}, {"usage", {{"output_tokens", 9}}}}));
+        CHECK(interim.at("text") == "Visible" && !interim.at("usage").contains("outputTokens"));
+        auto closing = push(stream, event({{"type", "message_delta"},
+            {"delta", stop("max_tokens", "private-next")}, {"usage", last}}));
+        CHECK(!closing.at("done").get<bool>() && !closing.at("usage").contains("outputTokens"));
+        const auto reply = push(stream, event({{"type", "message_stop"}}), true);
+        paused(reply, "max_tokens");
+        const auto &usage = reply.at("usage");
+        CHECK(usage.at("inputTokens") == 23 && usage.at("cachedTokens") == 7);
+        if (last.contains("output_tokens") && last.at("output_tokens") == 17) {
+            CHECK(usage.at("outputTokens") == 17);
+        } else {
+            CHECK(!usage.contains("outputTokens"));
+        }
+    }
 }
 
 void streaming() {
@@ -743,6 +778,7 @@ int main() {
         availability();
         buffered();
         ordinary();
+        streamed_usage();
         streaming();
         aborts();
         replay_guards();

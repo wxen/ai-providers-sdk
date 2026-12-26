@@ -63,6 +63,8 @@ class Decoder {
     J calls = J::array();
     J state = J::object();
     J usage = J::object();
+    uint64_t message_output = 0;
+    bool decreasing_output = false;
     std::unique_ptr<messages::Blocks> message_frame;
     std::unique_ptr<responses::Frame> response_frame;
     size_t continuation_bytes = 0;
@@ -199,6 +201,21 @@ class Decoder {
             finish(reason, reason == "tool_calls" || pending.empty());
         }
     }
+    // message_start can already report one generated token. Clients merge
+    // incremental usage, so publishing that value even once can make a missing
+    // final receipt look like a cheap, fully metered server pause.
+    void message_usage(const J &source, bool terminal) {
+        record_usage(source, usage);
+        usage.erase("outputTokens");
+        const auto &n = get(source, "output_tokens");
+        if (!n.is_number_integer() || n < 0) return;
+        const auto value = n.get<uint64_t>();
+        if (value < message_output) decreasing_output = true;
+        message_output = value;
+        if (terminal && !decreasing_output && value <= uint64_t(std::numeric_limits<int64_t>::max()))
+            usage["outputTokens"] = value;
+    }
+
     void finish_messages() {
         require(!stop.empty(), "truncated_stream");
         if (!one_of(stop, {"end_turn", "stop_sequence", "tool_use", "max_tokens", "pause_turn",
@@ -252,7 +269,7 @@ class Decoder {
             require(!frame.started && frame.index < 0, "invalid_response");
             frame.started = true;
             frame.metadata(get(j, "message"), false);
-            record_usage(get(get(j, "message"), "usage"), usage);
+            message_usage(get(get(j, "message"), "usage"), false);
         } else if (type == "content_block_start") {
             require(stop.empty(), "after_finish");
             charge(get(j, "content_block").dump().size());
@@ -277,7 +294,7 @@ class Decoder {
                 require(stop.empty(), "after_finish");
                 stop = reason;
             }
-            record_usage(get(j, "usage"), usage);
+            message_usage(get(j, "usage"), !stop.empty());
         } else if (type == "message_stop") {
             finish_messages();
         } else
@@ -420,6 +437,7 @@ class Decoder {
             out["assistantWireBytes"] = response_frame->assistant_bytes;
         if (refused) out["refused"] = true;
         out["usage"] = usage;
+        if (p == Provider::Messages && !done) out["usage"].erase("outputTokens");
         auto result = std::move(out);
         out = normalized_result();
         return result;
