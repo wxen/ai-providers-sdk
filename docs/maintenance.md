@@ -49,3 +49,9 @@ Enable `AIP_BUILD_TESTS` and `AIP_BUILD_EXAMPLE`, disable `AIP_FETCH_JSON` and p
 The workflow pins [checkout](https://github.com/actions/checkout/releases/tag/v7.0.1) by commit and [nlohmann/json 3.12.0](https://github.com/nlohmann/json/releases/tag/v3.12.0) by SHA-256. When updating a dependency, verify the release identity, update its URL and digest together, and check all three native jobs. Investigate a hash mismatch before replacing a pin. Keep live credentials and captured user data out of CI.
 
 Allow CMake to select the installed generator. A hosted Windows runner may change Visual Studio versions while keeping the same operating-system label. The macOS job uses the Intel runner to complement local arm64 checks.
+
+## Maintaining paid web and closing requests
+
+Reconfirm the documented API root, operation path, required JSON keys, errors and pricing before updating a web adapter. Test unversioned and versioned origins, wrong services, accidental path doubling, redirects, authentication failures and partial content. Use the same scope for a stream and its final usage record. Keep a missing reading, an explicit zero and an inconsistent split distinguishable.
+
+Require an admitted, complete result for each tool call before building a closing message. Include the original question, public source locator and validated result. Retain checks for mismatched IDs, unsupported metadata, opaque state and non-call text. The host owns consent, attempt accounting and refusal handling. Preserve the last known good pin and reproduce failures with synthetic inputs before investigating an external service.

@@ -1184,6 +1184,23 @@ static void answer_from_results() {
     CHECK(text.find("https://example.com/data")!=S::npos && text.find("Use the weather report")!=S::npos);
     CHECK(body.dump().find("not-to-repeat")==S::npos && body.dump().find("internal-test-marker")==S::npos);
     CHECK(body.at("messages").at(0).at("content").get<S>().find("Public page.")==S::npos);
+    for (const S marker : {"p1", "p10", "P2", "p01", "p11", "not-a-reference"}) {
+        const bool valid = marker == "p1" || marker == "p10";
+        Context local(aip_context_new(), aip_context_free);
+        auto sample = spec("deepseek", "deepseek-flash");
+        sample["tools"] = J::array({weather()});
+        sample["messages"] = J::array({user("Review a source")});
+        CHECK(request(sample, local.get()).at("ok") == true);
+        auto answer = frame;
+        answer["choices"][0]["message"]["tool_calls"][1]["function"]["arguments"] = J{{"ref", marker}}.dump();
+        append_results(sample, parse("deepseek", answer, local.get()));
+        sample["answerFromResults"] = true;
+        const auto projected = request(sample, local.get());
+        CHECK(projected.at("ok") == true);
+        const auto payload = projected.at("body").at("messages").back().at("content").get<S>();
+        CHECK((payload.find("\"ref\":\"" + marker + "\"") != S::npos) == valid);
+        CHECK(valid || payload.find(marker) == S::npos);
+    }
     auto multipart=q;
     multipart["messages"][2]["content"]=J::array({{{"type","text"},{"text","A picture"}},{{"type","image"},{"mimeType","image/png"},{"data","YQ=="}}});
     auto rich=request(multipart,ctx.get());

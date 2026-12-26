@@ -478,6 +478,13 @@ inline void answer_from_results(Conversation &chat) {
         // attachments, arbitrary server metadata or opaque continuation data.
         if (one_of(name, {"web_search", "page_read", "calculate"})) {
             auto args = args_object(fn.at("arguments"));
+            // A short-lived page locator is never a general free-text field.
+            const auto &ref = get(args, "ref");
+            if (name == "page_read" && args.size() == 1 && ref.is_string()) {
+                const auto &id = ref.get_ref<const String &>();
+                if (id == "p10" || (id.size() == 2 && id[0] == 'p' && id[1] >= '1' && id[1] <= '9'))
+                    row["ref"] = ref;
+            }
             for (auto key : {"url", "query", "expression", "doc_id"}) {
                 if ((name == "page_read" && !one_of(key, {"url", "doc_id"})) ||
                     (name == "web_search" && View(key) != "query") ||

@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+* Keep bounded single-argument page references in closing evidence. Ignore unknown, mixed or malformed reference fields.
 * Add a final-answer projection for resolved DeepSeek tool results, reject unstructured leading call syntax and preserve the provider-reported input cache split.
 
 * 2026-12-26 UTC — Add DeepSeek v1 text search and single-page fetch to [web operations](docs/web.md). These calls use an explicit key at the official origin and leave chat requests unchanged. Validation used offline fixtures.
