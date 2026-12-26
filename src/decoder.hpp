@@ -350,7 +350,7 @@ class Decoder {
         record_usage(metadata, usage);
         usage.erase("outputTokens");
         if (!terminal) return;
-        constexpr uint64_t limit = 9007199254740991ULL;
+        static constexpr uint64_t limit = 9007199254740991ULL;
         const auto valid = [](const J &v) {
             return v.is_number_integer() && v >= 0 && v.get<uint64_t>() <= limit;
         };
