@@ -53,23 +53,42 @@ class EventStream {
         line.clear();
     }
 
+    static Provider stream_provider(const J &settings, const ContextPtr &ctx) {
+        const auto p = provider(settings);
+        if (ctx) {
+            require(ctx->active_streams == 0, "context_busy");
+            if (p == Provider::Messages) ctx->check_message_source(settings);
+        }
+        return p;
+    }
+
   public:
     EventStream(const J &settings, ContextPtr ctx)
-        : decoder(provider(settings), flag(settings, "incrementalTools"), ctx),
+        : decoder(stream_provider(settings, ctx), flag(settings, "incrementalTools"), ctx),
           context(std::move(ctx)) {
-        if (context) {
-            require(context->active_streams == 0, "context_busy");
-            ++context->active_streams;
-        }
+        if (context) ++context->active_streams;
     }
     EventStream(const EventStream &) = delete;
     EventStream &operator=(const EventStream &) = delete;
     ~EventStream() {
-        if (context) --context->active_streams;
+        if (context) {
+            if (context->kind == Provider::Messages && !ended) context->close_messages();
+            --context->active_streams;
+        }
     }
 
     J push(const void *raw, size_t size, bool eof) {
         require(!ended, "stream_closed");
+        try {
+            return consume(raw, size, eof);
+        } catch (...) {
+            if (context && context->kind == Provider::Messages) context->close_messages();
+            throw;
+        }
+    }
+
+  private:
+    J consume(const void *raw, size_t size, bool eof) {
         // Any error consumes the stream. A retry must begin a new response.
         ended = true;
         require(size == 0 || raw != nullptr);

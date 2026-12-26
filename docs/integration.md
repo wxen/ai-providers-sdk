@@ -123,6 +123,8 @@ Some endpoints need provider-specific reasoning items or signatures with a tool 
 
 The SDK never puts these private items in normalized text, tools or usage. The outgoing provider request can contain confidential state. Treat request bodies as secrets and exclude them from diagnostics, progress summaries, sync, exports and persistent storage. Contexts are single-consumer and memory-only. A provider may reject restored histories without their original state. Begin a new turn from visible conversation text in that case.
 
+For [Messages continuation](resumption.md), a completed HTTP response can leave the assistant turn paused. Check `resumable` before processing empty text or ordinary truncation. Never execute a paused tool block or use a continuation on a different route. A new request requires a separate authorization and budget decision by the host.
+
 ## DeepSeek accounting and closure
 
 Where provided, the normalized usage fields `cachedTokens` and `cacheMissTokens` preserve [DeepSeek's input cache split](https://api-docs.deepseek.com/guides/kv_cache/). A provider-specific hit field takes precedence over a generic alias. Missing and invalid numbers stay absent. A reported zero is meaningful. Treat inconsistent splits as unavailable. Account for cumulative streaming usage once per model response. Compaction, a different menu, a changed instruction or incomplete provider persistence can all change observed reuse.

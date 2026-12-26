@@ -36,7 +36,9 @@ typedef struct aip_stream aip_stream;
 AIP_API aip_stream *aip_stream_new(const char *settings_json);
 
 /* Supply unmodified SSE bytes, including their line endings. Set end to 1 at EOF.
- * The returned JSON includes only new text and newly completed tool calls.
+ * Text and completed tool calls are incremental, flags and byte counts may
+ * repeat at EOF. Always check done, refused, truncated and resumable before
+ * treating a provider response as a completed assistant turn.
  * Reaching EOF without a provider finish signal is an error. */
 AIP_API char *aip_stream_push(aip_stream *stream, const void *bytes, size_t size, int end);
 AIP_API void aip_stream_free(aip_stream *stream);
@@ -45,7 +47,10 @@ AIP_API void aip_stream_free(aip_stream *stream);
  * Create an empty context. Build the request first to bind it to provider, URL,
  * model and the caller's optional non-secret scope. Keep one context per task
  * and credential. Never use one context concurrently. Drop it when switching
- * services or when a task completes, including cancellation. */
+ * services or when a task completes, including cancellation.
+ * Messages continuation uses the same context and unchanged request with
+ * resume:true only after a normalized resumable:true response. Free its
+ * finished stream first. See docs/resumption.md for eligibility and limits. */
 typedef struct aip_context aip_context;
 AIP_API aip_context *aip_context_new(void);
 AIP_API char *aip_context_call(aip_context *context, const char *request_json);

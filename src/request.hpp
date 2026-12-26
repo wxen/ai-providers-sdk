@@ -2,6 +2,7 @@
 #pragma once
 
 #include "common.hpp"
+#include "messages.hpp"
 
 namespace aip {
 // Only match documented IDs and dated snapshots. Private deployments can
@@ -318,6 +319,10 @@ struct Conversation {
                                  {"name", c.at("name")},
                                  {"arguments", c.at("arguments").dump()}});
         } else if (p == Provider::Messages) {
+            if (state.contains("messages")) {
+                messages::restore(items, state.at("messages"), content);
+                return;
+            }
             J parts = J::array();
             for (const auto &block : get(state, "blocks"))
                 parts.push_back(block);
@@ -692,6 +697,8 @@ inline J chat_request(Provider p, const J &o, const ContextPtr &ctx) {
         issue = "invalid_output_limit";
     if (!issue.empty()) result["compatibilityIssue"] = issue;
     if (ctx) ctx->bind(p, o);
+    if (p == Provider::Messages)
+        messages::prepare(ctx, o, result, messages::supports(m, direct, result.at("body"), get(o, "tools")));
     return result;
 }
 } // namespace aip

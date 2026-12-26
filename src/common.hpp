@@ -6,9 +6,11 @@
 #include <algorithm>
 #include <array>
 #include <charconv>
+#include <chrono>
 #include <cstdint>
 #include <cstdlib>
 #include <cstring>
+#include <functional>
 #include <limits>
 #include <map>
 #include <memory>
@@ -303,8 +305,31 @@ inline J normalized_calls(const J &message) {
     return out;
 }
 
-// Only provider-bound, non-display wire items are retained. No credential,
-// request header, prompt, or proxy configuration is cached in this object.
+// A local drift check for one trusted caller, never an authorization decision.
+// Bind the canonical values without retaining an additional prompt or key.
+struct RequestStamp {
+    size_t bytes = 0, value = 0;
+    RequestStamp() = default;
+    explicit RequestStamp(View raw) : bytes(raw.size()), value(std::hash<View>{}(raw)) {}
+    bool operator==(const RequestStamp &other) const {
+        return bytes == other.bytes && value == other.value;
+    }
+};
+
+struct MessageTurn {
+    enum class Phase { initial, awaiting, paused, results, closed };
+    Phase phase = Phase::initial;
+    bool beta = false, resumed = false, opted_in = false;
+    size_t requests = 0, result_count = 0;
+    String root, token, container, replay, result_id;
+    RequestStamp options, credential;
+    std::vector<RequestStamp> history, prior_tokens;
+    J assistant;
+    std::chrono::steady_clock::time_point expires{};
+};
+
+// Continuity data belongs exclusively to an in-memory context. Do not cache
+// credentials, request headers, the original prompt or proxy configuration.
 struct Context {
     bool bound = false;
     Provider kind = Provider::Chat;
@@ -315,6 +340,14 @@ struct Context {
     std::map<String, Round> rounds;
     size_t stored = 0;
     size_t active_streams = 0;
+    MessageTurn messages;
+
+    void close_messages() {
+        messages = MessageTurn{};
+        messages.phase = MessageTurn::Phase::closed;
+        rounds.clear();
+        stored = 0;
+    }
 
     void bind(Provider p, const J &o) {
         require(active_streams == 0, "context_busy");
@@ -333,6 +366,15 @@ struct Context {
         }
     }
     void check(Provider p) const { require(bound && p == kind, "context_mismatch"); }
+    void check_message_source(const J &o) const {
+        check(Provider::Messages);
+        require(messages.phase == MessageTurn::Phase::awaiting &&
+                    (!o.contains("baseURL") || str(o, "baseURL") == messages.root) &&
+                    (!o.contains("scope") || str(o, "scope") == scope) &&
+                    (!o.contains("model") || str(o, "model") == model) &&
+                    (!o.contains("apiKey") || RequestStamp(str(o, "apiKey")) == messages.credential),
+                "context_mismatch");
+    }
     void save(const J &calls, const J &state) {
         if (calls.empty() || state.empty()) return;
         auto id = str(calls.at(0), "id");

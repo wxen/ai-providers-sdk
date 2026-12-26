@@ -2,6 +2,7 @@
 #pragma once
 
 #include "common.hpp"
+#include "message_response.hpp"
 #include <atomic>
 
 namespace aip {
@@ -61,7 +62,8 @@ class Decoder {
     J calls = J::array();
     J state = J::object();
     J usage = J::object();
-    J thinking;
+    std::unique_ptr<messages::Blocks> message_frame;
+    size_t continuation_bytes = 0;
     J out = normalized_result();
     String chunk, stop;
     // Wait for at most a short ambiguous prefix. Never interpret unstructured
@@ -195,83 +197,87 @@ class Decoder {
             finish(reason, reason == "tool_calls" || pending.empty());
         }
     }
+    void finish_messages() {
+        require(!stop.empty(), "truncated_stream");
+        if (!one_of(stop, {"end_turn", "stop_sequence", "tool_use", "max_tokens", "pause_turn",
+                           "server_timeout", "model_context_window_exceeded", "refusal", "content_filter",
+                           "length", "incomplete", "stop"})) {
+            stop = "unsupported_stop";
+            message_frame->invalid = true;
+        }
+        reject_or_limit(stop);
+        continuation_bytes = messages::complete(*message_frame, context, stop, calls, refused, truncated);
+        if (!truncated && !refused && stop == "tool_use") out["calls"] = calls;
+        done = true;
+    }
+
     void messages(const J &j) {
         const auto type = str(j, "type");
+        auto &frame = *message_frame;
+        auto show = [&](View part, bool streamed = false, bool replayed = false) {
+            auto visible = frame.display(part, streamed, replayed);
+            if (!visible.empty()) text(String(visible));
+        };
         if (type == "message" || (type.empty() && j.contains("content"))) {
+            require(!frame.started && frame.index < 0, "invalid_response");
             const auto &content = get(j, "content");
-            require(content.is_array(), "invalid_response");
+            require(content.is_array() && content.size() <= messages::max_blocks, "invalid_response");
+            charge(content.dump().size());
             for (const auto &block : content) {
-                auto kind = str(block, "type");
-                if (kind == "text")
-                    text(str(block, "text"));
-                else if (kind == "tool_use")
-                    emit(call(str(block, "id"), str(block, "name"), get(block, "input")), false);
-                else if (context && one_of(kind, {"thinking", "redacted_thinking"})) {
-                    charge(block.dump().size());
-                    state["blocks"].push_back(block);
+                auto kind = mandatory(block, "type");
+                if (flag(block, "incomplete") || starts(kind, "incomplete_")) frame.invalid = true;
+                if (kind == "text") show(str(block, "text"));
+                if (kind == "fallback") frame.fallback = true;
+            }
+            frame.complete = content;
+            const auto &partial = get(j, "incomplete_content");
+            if (!partial.is_null()) {
+                require(partial.is_array() && partial.size() <= 1, "invalid_response");
+                if (!partial.empty()) {
+                    frame.incomplete = true;
+                    if (str(partial.front(), "type") == "incomplete_text") {
+                        frame.incomplete_text = str(partial.front(), "text");
+                        charge(frame.incomplete_text.size());
+                        show(frame.incomplete_text);
+                    }
                 }
             }
             stop = str(j, "stop_reason");
+            frame.metadata(j);
             record_usage(get(j, "usage"), usage);
-            reject_or_limit(stop);
-            finish(stop, stop == "tool_use");
+            finish_messages();
         } else if (type == "message_start") {
+            require(!frame.started && frame.index < 0, "invalid_response");
+            frame.started = true;
+            frame.metadata(get(j, "message"), false);
             record_usage(get(get(j, "message"), "usage"), usage);
         } else if (type == "content_block_start") {
-            auto index = integer(j, "index", 0, 0, 1000000);
-            auto &block = get(j, "content_block");
-            auto kind = str(block, "type");
-            if (kind == "tool_use") {
-                require(!pending.count(index), "duplicate_call");
-                auto &part = slot(index);
-                identify(part, str(block, "id"), str(block, "name"));
-                auto &initial = get(block, "input");
-                if (!initial.is_null() && !initial.empty()) add_args(part, initial.dump());
-            } else if (kind == "text")
-                text(str(block, "text"));
-            else if (context && one_of(kind, {"thinking", "redacted_thinking"})) {
-                charge(block.dump().size());
-                thinking = block;
-            }
+            require(stop.empty(), "after_finish");
+            charge(get(j, "content_block").dump().size());
+            frame.begin(j);
+            if (str(frame.active, "type") == "text") show(str(frame.active, "text"), true);
         } else if (type == "content_block_delta") {
+            require(stop.empty(), "after_finish");
             const auto &delta = get(j, "delta");
-            auto kind = str(delta, "type");
-            if (kind == "text_delta")
-                text(str(delta, "text"));
-            else if (kind == "input_json_delta") {
-                auto index = integer(j, "index", 0, 0, 1000000);
-                require(pending.count(index) != 0, "unexpected_delta");
-                add_args(slot(index), str(delta, "partial_json"));
-            } else if (context && !thinking.is_null() &&
-                       one_of(kind, {"thinking_delta", "signature_delta"})) {
-                auto field = kind == "thinking_delta" ? "thinking" : "signature";
-                auto data = str(delta, field);
-                charge(data.size());
-                if (!thinking.contains(field)) thinking[field] = "";
-                append(thinking[field].get_ref<String &>(), data, max_data);
-            }
+            charge(delta.dump().size());
+            frame.add(j);
+            if (str(delta, "type") == "text_delta" && str(frame.active, "type") == "text")
+                show(str(delta, "text"), true, flag(j, "replayed"));
         } else if (type == "content_block_stop") {
-            auto index = integer(j, "index", 0, 0, 1000000);
-            if (pending.count(index)) {
-                // Even a complete block can be cut short by a non-tool stop.
-                // Anthropic requires stop_reason=tool_use before execution.
-                auto &part = slot(index);
-                if (part.args.empty()) add_args(part, "{}");
-            }
-            if (!thinking.is_null()) {
-                state["blocks"].push_back(std::move(thinking));
-                thinking = nullptr;
-            }
+            require(stop.empty(), "after_finish");
+            frame.end(j);
         } else if (type == "message_delta") {
-            auto reason = str(get(j, "delta"), "stop_reason");
+            const auto &delta = get(j, "delta");
+            auto reason = str(delta, "stop_reason");
+            frame.metadata(j, false);
+            frame.metadata(delta, !reason.empty());
             if (!reason.empty()) {
+                require(stop.empty(), "after_finish");
                 stop = reason;
-                reject_or_limit(stop);
             }
             record_usage(get(j, "usage"), usage);
         } else if (type == "message_stop") {
-            require(!stop.empty(), "truncated_stream");
-            finish(stop, stop == "tool_use");
+            finish_messages();
         } else
             require(!type.empty(), "invalid_response");
     }
@@ -407,6 +413,15 @@ class Decoder {
         : p(p), early(early), context(std::move(context)) {
         require(is_chat(p), "unsupported_stream");
         if (this->context) this->context->check(p);
+        if (p == Provider::Messages) {
+            message_frame = std::make_unique<messages::Blocks>();
+            if (this->context) {
+                auto &turn = this->context->messages;
+                require(!this->context->active_streams && turn.phase == messages::Phase::awaiting,
+                        "context_mismatch");
+                message_frame->replay = std::move(turn.replay);
+            }
+        }
     }
     void event(const J &j) {
         require(!sealed, "stream_closed");
@@ -464,8 +479,14 @@ class Decoder {
             leading = 0;
         }
         out["done"] = done;
-        if (!stop.empty()) out["finishReason"] = stop;
+        if (!stop.empty() && (done || p != Provider::Messages)) out["finishReason"] = stop;
         if (truncated) out["truncated"] = true;
+        if (continuation_bytes) {
+            out["resumable"] = true;
+            out["continuationBytes"] = continuation_bytes;
+        }
+        if (message_frame && message_frame->assistant_bytes)
+            out["assistantWireBytes"] = message_frame->assistant_bytes;
         if (refused) out["refused"] = true;
         out["usage"] = usage;
         auto result = std::move(out);

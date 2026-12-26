@@ -39,6 +39,8 @@ template <class Fn> char *checked(Fn &&f) noexcept {
 
 J execute(const J &o, const ContextPtr &ctx) {
     auto op = mandatory(o, "op");
+    if (flag(o, "resume"))
+        require(op == "request" && ctx && str(o, "provider") == "anthropic", "invalid_resume");
     if (op == "route") return route(o);
     if (o.contains("webAction")) {
         require(!ctx, "context_mismatch");
@@ -54,26 +56,39 @@ J execute(const J &o, const ContextPtr &ctx) {
         return build_service(p, o);
     }
     if (op == "parse" || op == "parseModels") {
-        const auto &source = get(o, "data");
-        J decoded;
-        if (source.is_string()) {
-            const auto &raw = source.get_ref<const String &>();
-            if (raw == "[DONE]" && is_chat(p)) {
-                auto out = normalized_result();
-                out["done"] = true;
-                return out;
-            }
-            decoded = parse_json(raw);
+        if (ctx && p == Provider::Messages && op == "parse") {
+            require(!ctx->active_streams, "context_busy");
+            ctx->check_message_source(o);
         }
-        const auto &d = source.is_string() ? decoded : source;
-        require(!d.is_null(), "invalid_response");
-        if (!get(d, "error").is_null()) throw Failure{"provider_error"};
-        if (op == "parseModels") return models_response(d);
-        if (!is_chat(p)) return service_response(p, d);
-        require(!ctx || ctx->active_streams == 0, "context_busy");
-        Decoder decoder(p, false, ctx);
-        decoder.event(d);
-        return decoder.take();
+        try {
+            const auto &source = get(o, "data");
+            J decoded;
+            if (source.is_string()) {
+                const auto &raw = source.get_ref<const String &>();
+                if (raw == "[DONE]" && is_chat(p)) {
+                    require(p != Provider::Messages, "truncated_stream");
+                    auto out = normalized_result();
+                    out["done"] = true;
+                    return out;
+                }
+                decoded = parse_json(raw);
+            }
+            const auto &d = source.is_string() ? decoded : source;
+            require(!d.is_null(), "invalid_response");
+            if (!get(d, "error").is_null()) throw Failure{"provider_error"};
+            if (op == "parseModels") return models_response(d);
+            if (!is_chat(p)) return service_response(p, d);
+            require(!ctx || ctx->active_streams == 0, "context_busy");
+            Decoder decoder(p, false, ctx);
+            decoder.event(d);
+            if (ctx && p == Provider::Messages)
+                require(str(d, "type") == "message" || (str(d, "type").empty() && d.contains("content")),
+                        "invalid_response");
+            return decoder.take();
+        } catch (...) {
+            if (ctx && p == Provider::Messages && op == "parse") ctx->close_messages();
+            throw;
+        }
     }
     throw Failure{"unknown_operation"};
 }
