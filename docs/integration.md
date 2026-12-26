@@ -93,6 +93,8 @@ if (stream) {
 
 Pass unmodified bytes. The decoder handles arbitrary UTF-8 splits and SSE framing. Batch small reads (for example 4–16 KiB, or one UI frame of data) to avoid per-byte FFI and allocation overhead. Output is incremental. A later batch never repeats text or a call from an earlier batch. Preserve usage counters across batches and stop on errors. Cancel by closing the transport and freeing the stream.
 
+For [Google GenerateContent](https://aistudio.google.com/api-reference/generate-content), `outputTokens` combines response candidates and separately reported thought tokens. Tool prompts contribute to the request total and stay out of the output count. A streamed response can carry a later usage frame, so always consume the EOF result. Missing or inconsistent terminal evidence can leave the output count unavailable. On Chat Completions and Responses, reasoning is already part of the reported output. The separate `reasoningTokens` counter is a breakdown and must never be added again by the host.
+
 ### Streaming function calls
 
 The default waits for a terminal provider signal before emitting calls. With `incrementalTools:true`, a provider's explicit per-call completion can release a call earlier. In either mode, an opening brace or a temporarily parseable argument prefix is insufficient. OpenAI Chat Completions often supplies no per-call completion until the entire choice finishes.

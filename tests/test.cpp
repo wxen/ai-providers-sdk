@@ -1234,6 +1234,50 @@ static void answer_from_results() {
     CHECK(request(edited).at("error")=="invalid_terminal_mode");
 }
 
+static void generated_usage() {
+    const auto response = J::parse(
+        R"({"candidates":[{"content":{"parts":[{"text":"ok"}]},"finishReason":"STOP"}]})");
+    const J usage = {{"promptTokenCount", 40}, {"toolUsePromptTokenCount", 3},
+                     {"candidatesTokenCount", 5}, {"thoughtsTokenCount", 19}, {"totalTokenCount", 67}};
+    auto complete = response;
+    complete["usageMetadata"] = usage;
+    const auto counts = parse("google", complete).at("usage");
+    CHECK(counts.at("outputTokens") == 24 && counts.at("reasoningTokens") == 19);
+    CHECK(counts.at("inputTokens") == 40 && counts.at("totalTokens") == 67);
+    auto plain = response;
+    plain["usageMetadata"] = {{"candidatesTokenCount", 5}};
+    CHECK(parse("google", plain).at("usage").at("outputTokens") == 5);
+    for (const auto &bad : std::vector<J>{{{"thoughtsTokenCount", 19}},
+                                           {{"candidatesTokenCount", 5}, {"thoughtsTokenCount", -1}},
+                                           {{"candidatesTokenCount", 5}, {"thoughtsTokenCount", "19"}},
+                                           {{"candidatesTokenCount", 5}, {"thoughtsTokenCount", 1.5}},
+                                           {{"candidatesTokenCount", 9007199254740991LL}, {"thoughtsTokenCount", 9}},
+                                           {{"promptTokenCount", 40}, {"candidatesTokenCount", 5}, {"totalTokenCount", 67}}}) {
+        plain["usageMetadata"] = bad;
+        CHECK(!parse("google", plain).at("usage").contains("outputTokens"));
+    }
+    auto part = response;
+    part["candidates"][0].erase("finishReason");
+    part["usageMetadata"] = {{"candidatesTokenCount", 2}, {"thoughtsTokenCount", 9}};
+    const J receipt = {{"usageMetadata", usage}};
+    for (const bool trailer : {false, true}) {
+        auto s = open_stream("google");
+        CHECK(!push(s, event(part)).at("usage").contains("outputTokens"));
+        CHECK(!push(s, event(trailer ? response : complete)).at("usage").contains("outputTokens"));
+        if (trailer) CHECK(push(s, event(receipt)).at("ok") == true);
+        CHECK(push(s, "", true).at("usage") == counts);
+    }
+    auto s = open_stream("google");
+    CHECK(!push(s, event(part) + event(response), true).at("usage").contains("outputTokens"));
+    // Chat usage already includes reasoning in its completion count.
+    const auto chat = J::parse(
+        R"({"choices":[{"message":{"content":"ok"},"finish_reason":"stop"}],"usage":{"completion_tokens":24,"completion_tokens_details":{"reasoning_tokens":19}}})");
+    for (const auto *name : {"openai", "deepseek"}) {
+        const auto u = parse(name, chat).at("usage");
+        CHECK(u.at("outputTokens") == 24 && u.at("reasoningTokens") == 19);
+    }
+}
+
 static void cache_and_terminal() {
     J base={{"choices",J::array({{{"message",{{"role","assistant"},{"content","ok"}}},{"finish_reason","stop"}}})}};
     auto omitted=parse("deepseek",base);
@@ -1278,6 +1322,7 @@ static void cache_and_terminal() {
 
 int main() {
     try {
+        generated_usage();
         cache_and_terminal();
         answer_from_results();
         input_validation();

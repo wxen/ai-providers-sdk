@@ -115,7 +115,7 @@ class EventStream {
             if (!data.empty()) dispatch();
             decoder.eof();
         }
-        auto result = decoder.take();
+        auto result = decoder.take(!eof);
         ended = eof;
         return result;
     }
