@@ -38,6 +38,13 @@ int main(void) {
     CHECK(matches(aip_call("{\"op\":\"request\",\"provider\":\"brave\","
                             "\"webAction\":\"read\",\"url\":\"https://example.org\"}"),
                   "\"unsupported_operation\""));
+    CHECK(matches(aip_call("{\"op\":\"request\",\"provider\":\"deepseek\",\"apiKey\":\"fixture\","
+                            "\"webAction\":\"search\",\"query\":\"docs\"}"),
+                  "\"url\":\"https://api.deepseek.com/v1/tools/search\""));
+    CHECK(matches(aip_call("{\"op\":\"parse\",\"provider\":\"deepseek\",\"webAction\":\"read\","
+                            "\"url\":\"https://example.org\",\"data\":{\"title\":\"\","
+                            "\"content\":\"page\"}}"),
+                  "\"url\":\"https://example.org\""));
     aip_context *ctx = aip_context_new();
     CHECK(ctx != NULL);
     CHECK(aip_context_stream_new(ctx, "{\"provider\":\"deepseek\"}") == NULL);

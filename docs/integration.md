@@ -37,7 +37,7 @@ Supply the provider's API root **including** the version path when there is one.
 | openai | https://api.openai.com/v1 | Chat Completions |
 | openai-responses | https://api.openai.com/v1 | Responses, store disabled |
 | anthropic | https://api.anthropic.com/v1 | Messages |
-| deepseek | https://api.deepseek.com | Chat Completions |
+| deepseek | https://api.deepseek.com | Chat Completions, web search and page reading |
 | google | https://generativelanguage.googleapis.com/v1beta | Gemini generateContent |
 | openai-image | https://api.openai.com/v1 | Image generation and JSON editing |
 | google-video | https://generativelanguage.googleapis.com/v1beta | Omni Interactions or Veo long-running prediction |
@@ -122,3 +122,14 @@ Some endpoints need provider-specific reasoning items or signatures with a tool 
 4. Free the stream, then call `aip_context_free(ctx)` on completion, cancellation, credential rotation or any route change. Do not reuse a context for an unrelated request, another account or a different conversation.
 
 The SDK never puts these private items in normalized text, tools or usage. The outgoing provider request can contain confidential state. Treat request bodies as secrets and exclude them from diagnostics, progress summaries, sync, exports and persistent storage. Contexts are single-consumer and memory-only. A provider may reject restored histories without their original state. Begin a new turn from visible conversation text in that case.
+
+## DeepSeek accounting and closure
+
+Where provided, the normalized usage fields `cachedTokens` and `cacheMissTokens` preserve [DeepSeek's input cache split](https://api-docs.deepseek.com/guides/kv_cache/). A provider-specific hit field takes precedence over a generic alias. Missing and invalid numbers stay absent. A reported zero is meaningful. Treat inconsistent splits as unavailable. Account for cumulative streaming usage once per model response. Compaction, a different menu, a changed instruction or incomplete provider persistence can all change observed reuse.
+
+A continuation that can run tools retains its actual schemas and its matching in-memory context. For an already resolved tool transcript the host can select one of the following explicit final-call options.
+
+- `finishOnly: true` retains the original DeepSeek schemas with `tool_choice` set to `none`. It is limited to the default origin. The resulting provider response may still contain malformed control text. A caller must never execute an action on a closing request.
+- `answerFromResults: true` accepts the official HTTPS root and its versioned `/v1` form. Submit the original schemas, visible chat history, current calls and all completed tool results. The SDK checks the existing call/result relationships and converts the current round into a final, non-tool user message with source locators, untrusted results and the original request. Earlier history must already be user-visible text without old tool roles. The SDK omits the tool menu, call IDs, opaque state and private or action arguments. The original system preferences remain in place. The host must reserve room for the closing material, honor the configured output limit, disable incremental dispatch and check refusals, truncation and cancellation.
+
+These options are mutually exclusive. The result projection rejects conflicting tool-control parameters, incomplete transcripts and custom routes. It does not start a request, send credentials, repeat failed operations or retry a refusal. Never promote tool-result data into system instructions. Never execute textual call markup. A leading native control marker returns `unparsed_tool_markup` instead of becoming a new function call. Log only the error code, safe counters and the visible outcome.

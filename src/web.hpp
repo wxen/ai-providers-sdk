@@ -29,7 +29,7 @@ inline void add_filters(const J &o, J &body, View provider) {
     std::set<String> seen;
     for (auto k : {"includeDomains", "excludeDomains"}) {
         if (!o.contains(k)) continue;
-        require(provider != "brave", "unsupported_param");
+        require(provider == "exa" || provider == "tavily", "unsupported_param");
         const auto &domains = o.at(k);
         require(domains.is_array() && !domains.empty() && domains.size() <= 100, "invalid_domains");
         for (const auto &domain : domains) {
@@ -50,9 +50,11 @@ inline void add_filters(const J &o, J &body, View provider) {
     }
 }
 inline J build(const J &o, View provider, const String &url, int limit) {
-    const bool exa = provider == "exa", brave = provider == "brave";
-    const String origin = exa ? "https://api.exa.ai"
-                             : brave ? "https://api.search.brave.com" : "https://api.tavily.com";
+    const bool exa = provider == "exa", brave = provider == "brave", deepseek = provider == "deepseek";
+    const String origin = exa        ? "https://api.exa.ai"
+                          : brave    ? "https://api.search.brave.com"
+                          : deepseek ? "https://api.deepseek.com"
+                                     : "https://api.tavily.com";
     require(str(o, "baseURL", origin) == origin, "invalid_url");
     J h = {{"Accept", "application/json"}};
     const auto key = str(o, "apiKey");
@@ -74,7 +76,10 @@ inline J build(const J &o, View provider, const String &url, int limit) {
 
     String path;
     J body;
-    if (!url.empty()) {
+    if (deepseek && !url.empty()) {
+        path = "/v1/tools/fetch";
+        body = {{"url", url}};
+    } else if (!url.empty()) {
         path = exa ? "/contents" : "/extract";
         body = {{"urls", J::array({url})}};
         if (exa) {
@@ -102,6 +107,9 @@ inline J build(const J &o, View provider, const String &url, int limit) {
         } else if (brave) {
             path = "/res/v1/web/search?q=" + encode_query(query) + "&count=" + std::to_string(limit) +
                    "&result_filter=web&text_decorations=false";
+        } else if (deepseek) {
+            path = "/v1/tools/search";
+            body = {{"type", "text"}, {"query", query}, {"count", limit}, {"need_content", false}};
         } else {
             body = {{"query", query},
                     {"max_results", limit},
@@ -170,10 +178,11 @@ inline String excerpt(const J &r, View provider, bool read, bool &truncated) {
         }
         if (!result.empty()) return result;
     }
-    auto key = provider == "exa"     ? "text"
-               : provider == "brave" ? "description"
-               : read                ? "raw_content"
-                                     : "content";
+    auto key = provider == "exa"        ? "text"
+               : provider == "brave"    ? "description"
+               : provider == "deepseek" ? (read ? "content" : "snippet")
+               : read                   ? "raw_content"
+                                        : "content";
     return String(prefix(clean(value(get(r, key))), read ? read_bytes : search_bytes, truncated));
 }
 inline bool error_marked(const J &d) {
@@ -219,25 +228,50 @@ inline bool read_status(const J &d, View provider, View url, size_t &failures) {
 inline J decode(View provider, const String &url, int limit, const J &d) {
     require(d.is_object(), "invalid_response");
     require(!error_marked(d), "provider_error");
-    bool read = !url.empty(), brave = provider == "brave";
+    const bool read = !url.empty(), brave = provider == "brave", deepseek = provider == "deepseek";
+    const bool fetch = deepseek && read;
+    if (deepseek && !read) require(get(d, "type") == "text", "invalid_response");
     size_t failures = 0;
-    if (read && !read_status(d, provider, url, failures))
+    if (read && !fetch && !read_status(d, provider, url, failures))
         return failed(failures ? "provider_error" : "invalid_response", failures);
     const auto &container = brave ? get(d, "web") : d;
     if (brave) require(!error_marked(container), "provider_error");
     const auto &rows = get(container, "results");
     // Brave can omit its nullable web section when a search has no web matches.
     bool no_web = brave && container.is_null() && get(d, "type") == "search";
-    require(rows.is_array() || no_web, failures ? "provider_error" : "invalid_response");
-    require(rows.size() <= 100, "limit");
+    if (fetch)
+        require(!d.contains("results"), "invalid_response");
+    else
+        require(rows.is_array() || no_web, failures ? "provider_error" : "invalid_response");
+    const size_t count = fetch ? 1 : rows.size();
+    require(count <= 100, "limit");
     J results = J::array();
     std::set<View> seen;
     bool truncated = get(d, "truncated") == true;
-    for (const auto &r : rows) {
-        auto link = value(get(r, "url"));
+    const auto date_key = brave               ? "page_age"
+                          : provider == "exa" ? "publishedDate"
+                          : deepseek          ? "date"
+                                              : "published_date";
+    for (size_t i = 0; i < count; ++i) {
+        // DeepSeek Fetch returns one page without a URL. Only an absent URL
+        // inherits the approved target. An explicit value must match exactly.
+        const auto &r = fetch ? d : rows.at(i);
+        auto link = fetch && !r.contains("url") ? View(url) : value(get(r, "url"));
         if (error_marked(r) || !public_url(link, read) || (read && link != url)) {
             ++failures;
             continue;
+        }
+        // A heading fragment is local to the document. Return the canonical
+        // document link once. Leave queries, router fragments and opaque
+        // values alone. A Fetch response must always match its exact request.
+        if (deepseek && !read) {
+            auto anchor = link.find('#');
+            if (anchor != View::npos && link.find('?') == View::npos) {
+                auto part = link.substr(anchor + 1);
+                if (part.size() <= 128 && std::all_of(part.begin(), part.end(), [](unsigned char c) {
+                        return alnum(c) || c == '-' || c == '_' || c == '.' || c == ':';
+                    })) link = link.substr(0, anchor);
+            }
         }
         if (seen.count(link)) continue;
         if (results.size() >= static_cast<size_t>(limit)) {
@@ -252,8 +286,7 @@ inline J decode(View provider, const String &url, int limit, const J &d) {
         seen.emplace(link);
         auto title = prefix(clean(value(get(r, "title"))), 512, truncated);
         J item = {{"url", String(link)}, {"title", String(title)}, {"text", std::move(text)}};
-        const auto key = brave ? "page_age" : provider == "exa" ? "publishedDate" : "published_date";
-        auto date = clean(value(get(r, key)));
+        auto date = fetch ? View{} : clean(value(get(r, date_key)));
         if (!date.empty() && date.size() <= 128) item["publishedDate"] = String(date);
         if (get(r, "truncated") == true) truncated = true;
         results.push_back(std::move(item));
@@ -270,7 +303,7 @@ inline J decode(View provider, const String &url, int limit, const J &d) {
 
 inline J execute(const J &o, View op) {
     auto provider = mandatory(o, "provider");
-    require(one_of(provider, {"exa", "tavily", "brave"}), "unsupported_operation");
+    require(one_of(provider, {"exa", "tavily", "brave", "deepseek"}), "unsupported_operation");
     auto action = mandatory(o, "webAction");
     bool request = op == "request", read = action == "read";
     require((request || op == "parse") && (read ? provider != "brave" : action == "search"),

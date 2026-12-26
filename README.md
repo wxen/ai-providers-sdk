@@ -4,6 +4,8 @@
 
 A C++17 library with a C interface for local AI applications. Build a provider request from one conversation format, send it through the application's network stack, then read text, tool calls and usage from the response. No background service or account is required to run the library.
 
+The [DeepSeek integration](docs/integration.md#deepseek-accounting-and-closure) separates missing cache readings from reported zeroes. A final request can use completed results without offering further tools.
+
 ![Requests flow from the app through the SDK to the transport. Validated results return to the app.](docs/media/flow.en.svg)
 
 ## What it handles
@@ -12,7 +14,7 @@ A C++17 library with a C interface for local AI applications. Build a provider r
 * Tool definitions in MCP or OpenAI format, incremental SSE decoding, model-specific reasoning effort and isolated, in-memory continuity for multi-step tool calls.
 * Inspect [the actual effort field and output cap](docs/effort.md) before sending, including when custom generation settings are present.
 * Request and response adapters for GPT Image, Gemini Omni and Veo, Gemini Live, GPT-Live, ElevenLabs and Deepgram. The host supplies media capture, playback and transport.
-* [Search the web](docs/web.md) with Exa, Tavily or Brave. Read one approved HTTPS page with Exa or Tavily. Tavily keyless access requires an explicit choice.
+* [Search the web](docs/web.md) with Exa, Tavily, Brave or DeepSeek. Read one approved HTTPS page with Exa, Tavily or DeepSeek. Tavily keyless access requires an explicit choice.
 * Explicit retry and route decisions. Early delivery of complete tool calls is off by default.
 
 ## Build and test

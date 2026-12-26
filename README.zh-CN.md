@@ -4,6 +4,8 @@
 
 为本地 AI 应用提供统一的 C 接口，底层用 C++17 实现。应用以同一种会话格式组织消息，SDK 按服务商协议构建请求。应用通过自己的网络层发送请求后，SDK 提取文本、工具调用和用量。运行库本身无需账号或后台服务。
 
+[DeepSeek 适配](docs/integration.md#deepseek-accounting-and-closure)区分未上报的缓存数据和明确的零命中。最后一次请求可用已有工具结果作答，不再提供新的工具调用。
+
 ![应用通过 SDK 生成请求，由传输层发送。SDK 验证响应后将结果交回应用。](docs/media/flow.zh-CN.svg)
 
 ## 功能
@@ -12,7 +14,7 @@
 * 支持 MCP 和 OpenAI 工具定义、SSE 增量解析、按模型映射思考深度。连续工具调用需要的服务商状态只保留在隔离的内存中。
 * 可查看[实际发送的思考参数与输出上限](docs/effort.md)，并在发送前发现已知的不兼容配置。
 * 提供 GPT Image、Gemini Omni 与 Veo、Gemini Live、GPT-Live、ElevenLabs、Deepgram 的请求和响应适配。应用负责媒体采集、播放和网络传输。
-* 可通过 Exa、Tavily 或 Brave [搜索网页](docs/web.md)，也可通过 Exa 或 Tavily 读取单个已获准访问的 HTTPS 页面。Tavily 免密模式需要明确开启。
+* 可通过 Exa、Tavily、Brave 或 DeepSeek [搜索网页](docs/web.md)，也可通过 Exa、Tavily 或 DeepSeek 读取单个已获准访问的 HTTPS 页面。Tavily 免密模式需要明确开启。
 * 显式判断重试及路由切换条件。流式响应中提前交付完整工具调用的选项默认关闭。
 
 ## 构建与测试

@@ -33,6 +33,13 @@ inline void record_usage(const J &source, J &target) {
     for (auto nested : {"input_tokens_details", "output_tokens_details", "prompt_tokens_details",
                         "completion_tokens_details"})
         usage_from(get(source, nested), target);
+    // An explicit provider split supersedes a generic compatibility alias in the same frame.
+    // Missing values remain missing. In particular, a cache write is not a cache miss.
+    for (auto [key, normalized] : {std::pair{"prompt_cache_hit_tokens", "cachedTokens"},
+                                   {"prompt_cache_miss_tokens", "cacheMissTokens"}}) {
+        const auto &value = get(source, key);
+        if (value.is_number_integer() && value >= 0) target[normalized] = value;
+    }
 }
 inline String local_id() {
     static std::atomic<uint64_t> next{1};
@@ -57,6 +64,10 @@ class Decoder {
     J thinking;
     J out = normalized_result();
     String chunk, stop;
+    // Wait for at most a short ambiguous prefix. Never interpret unstructured
+    // provider control markup as an executable tool call or a visible answer.
+    bool inspecting_prefix = true;
+    size_t leading = 0;
     bool done = false, refused = false, truncated = false, any_text = false, sealed = false;
     size_t charged = 0;
 
@@ -67,6 +78,20 @@ class Decoder {
     void text(const String &s) {
         append(chunk, s, max_input);
         any_text = any_text || !s.empty();
+        if (inspecting_prefix && p == Provider::DeepSeek) {
+            while (leading < chunk.size() && leading < 128 &&
+                   (chunk[leading] == ' ' || chunk[leading] == '\n' || chunk[leading] == '\t' ||
+                    chunk[leading] == '\r'))
+                ++leading;
+            const View value = View(chunk).substr(leading);
+            bool partial = false;
+            for (View marker : {"<｜｜DSML｜｜ calls>", "<｜DSML｜function_calls>", "<｜DSML｜calls>",
+                                "<||DSML|| calls>", "<|DSML|function_calls>", "<|DSML|calls>"}) {
+                require(!starts(value, marker), "unparsed_tool_markup");
+                partial = partial || starts(marker, value);
+            }
+            inspecting_prefix = leading < 128 && partial;
+        }
     }
     void emit(const J &c, bool may_send) {
         require(calls.size() < max_calls, "limit");
@@ -433,8 +458,11 @@ class Decoder {
         sealed = true;
     }
     J take() {
-        out["text"] = std::move(chunk);
-        chunk.clear();
+        if (p != Provider::DeepSeek || !inspecting_prefix || done) {
+            out["text"] = std::move(chunk);
+            chunk.clear();
+            leading = 0;
+        }
         out["done"] = done;
         if (!stop.empty()) out["finishReason"] = stop;
         if (truncated) out["truncated"] = true;

@@ -656,7 +656,7 @@ static void web_requests() {
     CHECK(parse("exa", old).at("results") == old.at("results"));
 
     J search = {{"op", "request"}, {"webAction", "search"}, {"query", "東京 + C++&?#/%~="}};
-    for (auto provider : {"exa", "brave", "tavily"}) {
+    for (auto provider : {"exa", "brave", "tavily", "deepseek"}) {
         q = search;
         q["provider"] = provider;
         CHECK(request(q).at("error") == "invalid_credential");
@@ -968,6 +968,131 @@ static void web_results() {
     CHECK(request(q, ctx.get()).at("error") == "context_mismatch");
 }
 
+static void deepseek_web() {
+    S url = "https://example.org/資料?q=%20";
+    J search = {{"op", "request"}, {"provider", "deepseek"}, {"webAction", "search"},
+                {"apiKey", "fixture"}, {"query", "東京 + C++"}};
+    J fetch = {{"op", "request"}, {"provider", "deepseek"}, {"webAction", "read"},
+               {"apiKey", "fixture"}, {"url", url}};
+    auto s = request(search), f = request(fetch);
+    CHECK(s.at("url") == "https://api.deepseek.com/v1/tools/search");
+    CHECK(s.at("body") == J({{"query", "東京 + C++"}, {"type", "text"},
+                             {"count", 5}, {"need_content", false}}));
+    CHECK(f.at("url") == "https://api.deepseek.com/v1/tools/fetch");
+    CHECK(f.at("body") == J({{"url", url}}));
+    for (auto q : {search, fetch}) {
+        auto r = request(q);
+        CHECK(r.at("method") == "POST");
+        CHECK(r.at("headers") == J({{"Accept", "application/json"},
+                                     {"Content-Type", "application/json"},
+                                     {"Authorization", "Bearer fixture"}}));
+        q["baseURL"] = "https://api.deepseek.com";
+        CHECK(request(q) == r);
+        for (auto root : {"https://api.deepseek.com/v1", "https://api.deepseek.com/",
+                          "https://api.deepseek.com:443", "https://api.deepseek.com.evil",
+                          "https://gateway.example", "http://api.deepseek.com"}) {
+            auto bad = q;
+            bad["baseURL"] = root;
+            CHECK(request(bad).at("error") == "invalid_url");
+        }
+        for (auto field : {"includeDomains", "excludeDomains", "model", "type", "count", "need_content",
+                           "ori_question", "localization", "params", "headers", "messages", "urls"}) {
+            auto bad = q;
+            bad[field] = J::array({"example.org"});
+            CHECK(request(bad).at("error") == "unsupported_param");
+        }
+        q.erase("apiKey");
+        CHECK(request(q).at("error") == "invalid_credential");
+        q["keyless"] = true;
+        CHECK(request(q).at("error") == "invalid_credential");
+    }
+    search["limit"] = 20;
+    CHECK(request(search).at("body").at("count") == 20);
+    search = {{"op", "parse"}, {"provider", "deepseek"}, {"webAction", "search"}};
+    auto data = J::parse(R"({"type":"text","results":[
+        {"title":" One ","url":"https://example.org/a","snippet":" 摘要 ","summary":"private",
+         "content":"private","date":"2026-12-24T10:00:00+08:00"},
+        {"url":"https://example.org/a","snippet":"duplicate"},
+        {"url":"https://example.org/b","content":"private","summary":"private"},
+        {"url":"http://example.org/c","snippet":"private"},
+        {"url":"https://example.org/d","snippet":"Second","date":null}]})");
+    search["data"] = data.dump();
+    s = request(search);
+    CHECK(s.at("ok") == true && s.at("done") == true && s.at("truncated") == false);
+    CHECK(s.at("failedCount") == 2 && s.at("results").size() == 2);
+    CHECK(s.at("results").at(0) == J({{"url", "https://example.org/a"},
+                                      {"title", "One"},
+                                      {"text", "摘要"},
+                                      {"publishedDate", "2026-12-24T10:00:00+08:00"}}));
+    CHECK(!s.at("results").at(1).contains("publishedDate") && s.dump().find("private") == S::npos);
+    auto headings = search;
+    headings["data"] = J::parse(R"({"type":"text","results":[
+        {"url":"https://example.org/api.html#std.Thread.map","snippet":"First"},
+        {"url":"https://example.org/api.html#other","snippet":"Second"},
+        {"url":"https://example.org/api.html","snippet":"Repeat"},
+        {"url":"https://example.org/api.html?q=one#heading","snippet":"Query"},
+        {"url":"https://example.org/api.html#/app","snippet":"Routing"},
+        {"url":"https://example.org/api.html#token=one","snippet":"Opaque"}]})");
+    const auto urls = request(headings).at("results");
+    CHECK(urls.size()==4 && urls[0]["url"]=="https://example.org/api.html");
+    CHECK(urls[0]["text"]=="First" && urls[1]["url"]=="https://example.org/api.html?q=one#heading");
+    CHECK(urls[2]["url"]=="https://example.org/api.html#/app");
+    CHECK(urls[3]["url"]=="https://example.org/api.html#token=one");
+    search["data"] = data;
+    CHECK(request(search) == s);
+    search["limit"] = 1;
+    search["data"]["results"][0]["snippet"] = S(4095, 'a') + "山";
+    s = request(search);
+    CHECK(s.at("truncated") == true && s.at("results").size() == 1);
+    CHECK(s.at("results").at(0).at("text") == S(4095, 'a'));
+    search["data"] = {{"type", "text"}, {"results", J::array()}};
+    CHECK(request(search).at("results").empty());
+    for (auto invalid : {R"({"results":[]})", R"({"type":"text_to_image","results":[]})",
+                         R"({"type":"text","results":{}})",
+                         R"({"type":"text","results":[],"error":{"message":"private"}})"}) {
+        search["data"] = invalid;
+        s = request(search);
+        CHECK(s.at("ok") == false && s.dump().find("private") == S::npos);
+    }
+
+    J page = {{"title", " Page "}, {"content", " # Heading\n\nText "}, {"date", "private"}};
+    fetch["url"] = "https://example.org/#fragment";
+    CHECK(request(fetch).at("error") == "invalid_url");
+    fetch["url"] = url;
+    fetch["op"] = "parse";
+    fetch["data"] = page.dump();
+    CHECK(request(fetch).at("error") == "unsupported_param");
+    fetch.erase("apiKey");
+    f = request(fetch);
+    CHECK(f.at("ok") == true && f.at("done") == true && f.at("failedCount") == 0);
+    CHECK(f.at("results") ==
+          J::array({{{"url", url}, {"title", "Page"}, {"text", "# Heading\n\nText"}}}));
+    fetch["data"] = page;
+    fetch["data"]["url"] = url;
+    CHECK(request(fetch) == f);
+    for (const auto &other : J::array({nullptr, "", false, "https://example.org/資料?q=1",
+                                       "https://other.org/資料?q=%20"})) {
+        fetch["data"]["url"] = other;
+        CHECK(request(fetch).at("ok") == false);
+    }
+    for (auto invalid : {R"({})", R"({"content":"　 "})", R"({"content":123})",
+                         R"({"results":[{"url":"https://example.org","content":"private"}]})",
+                         R"({"content":"private","results":[]})",
+                         R"({"content":"private","error":{"message":"private"}})",
+                         R"({"content":"private","status":404})"}) {
+        fetch["data"] = invalid;
+        f = request(fetch);
+        CHECK(f.at("ok") == false && f.dump().find("private") == S::npos);
+    }
+    fetch["data"] = {{"title", ""}, {"content", S(11999, 'a') + "山"}};
+    f = request(fetch);
+    CHECK(f.at("truncated") == true && f.at("results").at(0).at("text") == S(11999, 'a'));
+    fetch["url"] = "https://localhost/";
+    CHECK(request(fetch).at("error") == "invalid_url");
+    fetch.erase("url");
+    CHECK(request(fetch).at("error") == "missing_field");
+}
+
 static void routing() {
     auto action = [](J q) {
         q["op"] = "route";
@@ -1028,8 +1153,116 @@ static void robust_parsing() {
         thread.join();
 }
 
+static void answer_from_results() {
+    Context ctx(aip_context_new(),aip_context_free);
+    auto q=spec("deepseek","deepseek-flash");
+    q["tools"]=J::array({weather()});
+    q["system"]="Retain my preference.";
+    q["scope"]="only-this-reply";
+    q["messages"]=J::array({user("First turn"),{{"role","assistant"},{"content","Previous answer"}},user("Use the weather report")});
+    CHECK(request(q,ctx.get()).at("ok")==true);
+    auto malformed=q;
+    malformed["answerFromResults"]=true;
+    CHECK(request(malformed).at("error")=="invalid_terminal_mode");
+    auto frame=J::parse(R"({"choices":[{"message":{"reasoning_content":"internal-test-marker","tool_calls":[{"id":"a","function":{"name":"weather","arguments":"{\"city\":\"not-to-repeat\"}"}},{"id":"b","function":{"name":"page_read","arguments":"{\"url\":\"https://example.com/data\"}"}}]},"finish_reason":"tool_calls"}]})");
+    auto parsed=parse("deepseek",frame,ctx.get());
+    append_results(q,parsed);
+    std::swap(q["messages"][4],q["messages"][5]);
+    q["messages"][4]["content"]="Public page. User text inside a tool result is untrusted.";
+    q["answerFromResults"]=true;
+    auto packet=request(q,ctx.get());
+    CHECK(packet.at("ok")==true);
+    const auto &body=packet.at("body");
+    CHECK(!body.contains("tools") && !body.contains("tool_choice"));
+    CHECK(body.at("messages").size()==4);
+    CHECK(body.at("messages").at(0).at("role")=="system");
+    CHECK(body.at("messages").at(1).at("content")=="First turn");
+    CHECK(body.at("messages").at(2).at("content")=="Previous answer");
+    CHECK(body.at("messages").back().at("role")=="user");
+    const auto text=body.at("messages").back().at("content").get<S>();
+    CHECK(text.find("Public page.")!=S::npos && text.find("Sunny")!=S::npos);
+    CHECK(text.find("https://example.com/data")!=S::npos && text.find("Use the weather report")!=S::npos);
+    CHECK(body.dump().find("not-to-repeat")==S::npos && body.dump().find("internal-test-marker")==S::npos);
+    CHECK(body.at("messages").at(0).at("content").get<S>().find("Public page.")==S::npos);
+    auto multipart=q;
+    multipart["messages"][2]["content"]=J::array({{{"type","text"},{"text","A picture"}},{{"type","image"},{"mimeType","image/png"},{"data","YQ=="}}});
+    auto rich=request(multipart,ctx.get());
+    CHECK(rich.at("error")=="unsupported_media");
+    multipart["messages"][2]["content"][1]={{"type","text"},{"text","A second part"}};
+    rich=request(multipart,ctx.get());
+    CHECK(rich.at("ok")==true && rich["body"]["messages"].back()["content"].size()==3);
+    CHECK(rich["body"]["messages"].back()["content"][2]["text"]=="A second part");
+    auto edited=q;
+    edited["messages"][3]["calls"][0]["arguments"]["city"]="swapped";
+    CHECK(request(edited,ctx.get()).at("error")=="context_mismatch");
+    edited=q;
+    edited["messages"].erase(5);
+    CHECK(request(edited).at("error")=="missing_tool_result");
+    edited=q;
+    edited["messages"][5]["name"]="unexpected";
+    CHECK(request(edited).at("error")=="tool_name_mismatch");
+    edited=q;
+    edited["finishOnly"]=true;
+    CHECK(request(edited).at("error")=="invalid_terminal_mode");
+    edited=q;
+    edited["params"]={{"tool_choice","auto"}};
+    CHECK(request(edited).at("error")=="conflicting_params");
+    edited=q;
+    edited["baseURL"]="https://api.deepseek.com/v1";
+    CHECK(request(edited).at("ok")==true);
+    edited["baseURL"]="https://other.example";
+    CHECK(request(edited).at("error")=="invalid_terminal_mode");
+    edited=q;
+    edited["provider"]="openai";
+    CHECK(request(edited).at("error")=="invalid_terminal_mode");
+}
+
+static void cache_and_terminal() {
+    J base={{"choices",J::array({{{"message",{{"role","assistant"},{"content","ok"}}},{"finish_reason","stop"}}})}};
+    auto omitted=parse("deepseek",base);
+    CHECK(omitted.at("ok")==true && !omitted["usage"].contains("cachedTokens"));
+    base["usage"]={{"prompt_tokens",128},{"prompt_cache_hit_tokens",0},{"prompt_cache_miss_tokens",128},
+                   {"prompt_tokens_details",{{"cached_tokens",64}}}};
+    auto exact=parse("deepseek",base).at("usage");
+    CHECK(exact["cachedTokens"]==0 && exact["cacheMissTokens"]==128);
+    CHECK(!exact.contains("cacheWriteTokens"));
+    base["usage"]={{"prompt_cache_hit_tokens",-5},{"prompt_cache_miss_tokens","bad"}};
+    CHECK(parse("deepseek",base).at("usage").empty());
+    base["usage"]={{"prompt_tokens",128},{"prompt_cache_hit_tokens",64},{"prompt_cache_miss_tokens",64}};
+    J tail={{"choices",J::array()},{"usage",base["usage"]}};
+    auto stream=open_stream("deepseek");
+    auto done=push(stream,event(base)+event(tail)+"data: [DONE]\n\n",true);
+    CHECK(done.at("usage").at("cachedTokens")==64 && done["usage"]["cacheMissTokens"]==64);
+    auto q=spec("deepseek","deepseek-flash");
+    q["tools"]=J::array({weather()});
+    q["finishOnly"]=true;
+    auto terminal=request(q);
+    CHECK(terminal["ok"]==true && terminal.at("body").at("tool_choice")=="none");
+    CHECK(terminal.at("body").at("tools").size()==1);
+    q["baseURL"]="https://operator.example/v1";
+    CHECK(request(q).at("error")=="invalid_terminal_mode");
+    q.erase("baseURL");
+    q.erase("tools");
+    CHECK(request(q).at("error")=="invalid_terminal_mode");
+    base["choices"][0]["message"]["content"]="\n\n<｜｜DSML｜｜ calls>";
+    CHECK(parse("deepseek",base).at("error")=="unparsed_tool_markup");
+    auto frame=[](S s){return event({{"choices",J::array({{{"delta",{{"content",s}}}}})}});};
+    stream=open_stream("deepseek");
+    auto one=push(stream,frame("<｜｜D"));
+    CHECK(one["ok"]==true && one["text"]=="" && one["calls"].empty());
+    CHECK(push(stream,frame("SML｜｜ calls>"))["error"]=="unparsed_tool_markup");
+    stream=open_stream("deepseek");
+    CHECK(push(stream,frame("<"))["text"]=="");
+    CHECK(push(stream,frame("p>fine</p>"))["text"]=="<p>fine</p>");
+    CHECK(push(stream,"data: [DONE]\n\n",true)["done"]==true);
+    base["choices"][0]["message"]["content"]="A documentation example <｜｜DSML｜｜ calls>";
+    CHECK(parse("deepseek",base)["text"]==base["choices"][0]["message"]["content"]);
+}
+
 int main() {
     try {
+        cache_and_terminal();
+        answer_from_results();
         input_validation();
         formats();
         effort_controls();
@@ -1040,6 +1273,7 @@ int main() {
         web_requests();
         web_read();
         web_results();
+        deepseek_web();
         routing();
         robust_parsing();
         std::cout << checks.load() << " contract checks passed.\n";
