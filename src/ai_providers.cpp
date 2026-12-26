@@ -77,7 +77,9 @@ J execute(const J &o, const ContextPtr &ctx) {
             }
             const auto &d = source.is_string() ? decoded : source;
             require(!d.is_null(), "invalid_response");
-            if (!get(d, "error").is_null()) throw Failure{"provider_error"};
+            // Responses uses the same typed error handling for JSON and SSE.
+            if ((p != Provider::Responses || op != "parse") && !get(d, "error").is_null())
+                throw Failure{"provider_error"};
             if (op == "parseModels") return models_response(d);
             if (!is_chat(p)) return service_response(p, d);
             require(!ctx || ctx->active_streams == 0, "context_busy");

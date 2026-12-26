@@ -5,6 +5,31 @@
 
 namespace aip::responses {
 
+// Only classify provider error envelopes. Never search output items,
+// free-form messages or other application data for a balance indicator.
+inline const char *failure_code(const J &packet) {
+    const auto &type = get(packet, "type");
+    const auto &status = get(packet, "status");
+    if ((!type.is_null() && type != "response" && type != "error" && type != "response.failed") ||
+        (!status.is_null() && status != "failed"))
+        return "provider_error";
+    auto exhausted = [](const J &error) {
+        for (auto key : {"type", "code"}) {
+            const auto &value = get(error, key);
+            if (value == "insufficient_quota" || value == "credit_balance_exhausted") return true;
+        }
+        return false;
+    };
+    if (type == "response.failed") {
+        const auto &response = get(packet, "response");
+        const auto &state = get(response, "status");
+        if (!state.is_null() && state != "failed") return "provider_error";
+        if (exhausted(get(response, "error"))) return "quota";
+    }
+    if (exhausted(get(packet, "error")) || (type == "error" && exhausted(packet))) return "quota";
+    return "provider_error";
+}
+
 // Continuity is local to a single tool loop. No response/session identifiers,
 // headers or credentials are saved. Only the approved history may be extended.
 inline void close(const ContextPtr &ctx) {
@@ -390,7 +415,7 @@ class Frame {
             snapshot(get(j, "response"), ctx, early, output, chunk, true);
             return;
         }
-        if (type == "response.failed" || type == "response.cancelled") throw Failure{"provider_error"};
+        if (type == "response.failed" || type == "response.cancelled") throw Failure{failure_code(j)};
         const auto position = [&] { return integer(j, "output_index", 0, 0, 1000000); };
         if (type == "response.output_item.added" || type == "response.output_item.done") {
             ingest(position(), get(j, "item"), type == "response.output_item.done", ctx, early, output);

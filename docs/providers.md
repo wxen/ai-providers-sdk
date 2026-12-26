@@ -83,4 +83,8 @@ The result contains `action`, `reason` and `delayMs`. In this example the action
 | direct | Proxy authentication failure during CONNECT, only when the user enabled `allowDirectOnProxyAuth`, the host verified `proxyHandshake`, and `directTried` is false. This changes the visible source IP. |
 | stop | Cancellation, refusal, permission denial, TLS failure, unsafe replay, exhausted attempts or any unrecognized failure. |
 
+For `openai-responses`, a failed JSON response or SSE event can exhaust the account even when HTTP reports 200. The parser returns `{"ok":false,"error":"quota"}` for an exact `insufficient_quota` or `credit_balance_exhausted` value in a provider error's `type` or `code`. This includes `response.failed` with a nested `response.error` and a top-level `error` event with its own `code`. The parser ignores message text and model output when classifying errors. Cancellation and rate limits keep their existing behavior. No provider message enters the error result.
+
+Pass `"failure":"quota"` to `route` alongside the original HTTP status. Discard the failed stream and context. With no eligible alternate route, the decision is `stop`. Supply `rate_limit` separately for a verified transient limit. HTTP 429 alone does not establish an exhausted balance.
+
 Set `outputStarted`, `toolStarted`, or `unsafeReplay` to prevent a duplicate request after work has begun. The SDK does not infer whether an ambiguous timeout occurred before a charge. Mark potentially billable operations as unsafe to repeat. A status of 407 from an origin inside a completed tunnel cannot authorize a direct connection.

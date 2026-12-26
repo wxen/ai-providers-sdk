@@ -646,6 +646,84 @@ void integrity() {
     CHECK(restored.at("body").at("input").at(1).at("arguments") == call.at("arguments"));
 }
 
+void account_errors() {
+    const J detail{{"type", "insufficient_quota"},
+                   {"code", "credit_balance_exhausted"},
+                   {"message", "unsent-private-value"}};
+    const J failed{{"object", "response"}, {"status", "failed"}, {"error", detail}};
+    const J failure{{"type", "response.failed"}, {"response", failed}};
+    const J quota{{"ok", false}, {"error", "quota"}};
+    const J generic{{"ok", false}, {"error", "provider_error"}};
+    auto expect = [&](const J &wire, const J &error) {
+        CHECK(parse(wire) == error);
+        CHECK(parse(wire.dump()) == error);
+        auto stream = start(nullptr, true);
+        CHECK(push(stream, event(wire), true) == error);
+        CHECK(push(stream, "", true).at("error") == "stream_closed");
+    };
+    expect(failure, quota);
+    expect(failed, quota);
+    expect({{"type", "response"}, {"status", "failed"}, {"error", detail}}, quota);
+    expect({{"error", {{"type", "insufficient_quota"}}}}, quota);
+    expect({{"error", {{"code", "insufficient_quota"}}}}, quota);
+    expect({{"type", "error"}, {"code", "credit_balance_exhausted"}}, quota);
+    expect({{"type", "error"}, {"error", {{"code", "credit_balance_exhausted"}}}}, quota);
+    expect({{"type", "response.failed"}, {"error", detail}}, quota);
+    for (auto code : {"rate_limit_exceeded", "rate_limit", "not_insufficient_quota", "INSUFFICIENT_QUOTA"}) {
+        J other{{"code", code}, {"message", "insufficient_quota credit_balance_exhausted"}};
+        expect({{"error", other}}, generic);
+        expect({{"type", "response.failed"}, {"response", {{"error", other}}}}, generic);
+    }
+    expect({{"error", "insufficient_quota"}}, generic);
+    expect({{"error", {{"type", 123}, {"code", J::array({"insufficient_quota"})}}}}, generic);
+    expect({{"type", "response.cancelled"}, {"response", failed}}, generic);
+    expect({{"type", "response.cancelled"}, {"error", detail}}, generic);
+    expect({{"status", "cancelled"}, {"error", detail}}, generic);
+    expect({{"type", "response.failed"}, {"response", {{"status", "cancelled"}, {"error", detail}}}}, generic);
+    expect({{"status", "completed"}, {"error", detail}}, generic);
+    expect({{"type", "response.output_text.delta"}, {"error", detail}}, generic);
+
+    // Only provider failure envelopes qualify. A model can quote an entire error packet.
+    const auto text = failure.dump();
+    auto good = response(J::array({message(text)}));
+    good["metadata"] = failure;
+    CHECK(parse(good).at("text") == text);
+    auto output_stream = start(nullptr, false);
+    CHECK(push(output_stream, event(completed(good)), true).at("text") == text);
+    CHECK(submit({{"op", "parseModels"}, {"provider", adapter}, {"data", failed}}) == generic);
+    for (auto other : {"openai", "anthropic", "deepseek", "google"}) {
+        CHECK(submit({{"op", "parse"}, {"provider", other}, {"data", failed}}) == generic);
+        Stream stream(aip_stream_new(J{{"provider", other}}.dump().c_str()), aip_stream_free);
+        CHECK(stream && push(stream, event(failed), true) == generic);
+    }
+
+    // The HTTP status can be 200. The terminal event still closes the context,
+    // including when the SSE event name supplies the type across split reads.
+    auto q = ask();
+    auto ctx = exchange_context(q);
+    CHECK(parse(failure, ctx.get()) == quota);
+    CHECK(submit(q, ctx.get()).at("error") == "context_closed");
+    ctx = exchange_context(q);
+    auto stream = start(ctx.get(), true);
+    const auto frames = event({{"type", "response.created"}}) +
+                        event({{"type", "response.in_progress"}}) +
+                        event(packet("added", 0, reasoning("pending"))) +
+                        "event: response.failed\ndata: " + J{{"response", failed}}.dump() + "\n\n";
+    for (size_t i = 0; i < frames.size(); ++i) {
+        auto result = push(stream, frames.substr(i, 1));
+        if (i + 1 == frames.size()) CHECK(result == quota);
+        else CHECK(result.at("ok") == true && result.at("calls").empty());
+    }
+    stream.reset();
+    CHECK(submit(q, ctx.get()).at("error") == "context_closed");
+    J route{{"op", "route"}, {"status", 200}, {"failure", quota.at("error")}};
+    CHECK(submit(route).at("action") == "stop");
+    route["hasNextKey"] = true;
+    CHECK(submit(route).at("action") == "next_key");
+    route["toolStarted"] = true;
+    CHECK(submit(route).at("action") == "stop");
+}
+
 void usage_breakdown_and_prefix() {
     auto payload = response(J::array({message("Ready.")}));
     auto details = J::parse(R"({"cached_tokens":22,"cache_write_tokens":44,"cache_write_tokens_details":{"ttl_30m_tokens":41,"ttl_12h_tokens":3}})");
@@ -758,6 +836,7 @@ int main() {
         bounds();
         permutation_contract();
         integrity();
+        account_errors();
         usage_breakdown_and_prefix();
         byte_boundaries();
         std::cout << "Responses history checks passed: " << checks << '\n';

@@ -440,7 +440,8 @@ class Decoder {
     void event(const J &j) {
         require(!sealed, "stream_closed");
         require(j.is_object(), "invalid_response");
-        if (!get(j, "error").is_null() || str(j, "type") == "error") throw Failure{"provider_error"};
+        if (!get(j, "error").is_null() || str(j, "type") == "error")
+            throw Failure{p == Provider::Responses && !done ? responses::failure_code(j) : "provider_error"};
         if (done) {
             // Some chat-compatible providers send a usage-only chunk after
             // the final choice. Do not process a second assistant response.
