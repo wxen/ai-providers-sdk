@@ -646,6 +646,89 @@ void integrity() {
     CHECK(restored.at("body").at("input").at(1).at("arguments") == call.at("arguments"));
 }
 
+void usage_breakdown_and_prefix() {
+    auto payload = response(J::array({message("Ready.")}));
+    auto details = J::parse(R"({"cached_tokens":22,"cache_write_tokens":44,"cache_write_tokens_details":{"ttl_30m_tokens":41,"ttl_12h_tokens":3}})");
+    payload["usage"]["input_tokens_details"] = details;
+    const auto usage = parse(payload).at("usage");
+    CHECK(usage.at("inputTokens") == 100 && usage.at("cachedTokens") == 22);
+    CHECK(usage.value("cacheWriteTokens", -1) == 44);
+    CHECK(usage.at("cacheWrite30mTokens") == 41 && usage.at("cacheWrite12hTokens") == 3);
+    CHECK(usage.at("uncachedInputTokens") == 34 && !usage.contains("cacheMissTokens"));
+    auto stream = start(nullptr, false);
+    auto bytes = event(completed(payload));
+    for (size_t i = 0; i < bytes.size(); ++i) {
+        auto result = push(stream, bytes.substr(i, 1), i + 1 == bytes.size());
+        CHECK(result.at("ok") == true);
+        if (i + 1 == bytes.size()) CHECK(result.at("usage") == usage);
+    }
+    auto meter = [&](const J &d) {
+        payload["usage"]["input_tokens_details"] = d;
+        return parse(payload).at("usage");
+    };
+    for (auto invalid : {J(true), J(-1), J(2.5), J(nullptr), J("44"), J(UINT64_MAX), J(79)}) {
+        auto bad = details;
+        bad["cache_write_tokens"] = invalid;
+        auto value = meter(bad);
+        CHECK(!value.contains("cacheWriteTokens") && !value.contains("uncachedInputTokens"));
+        CHECK(!value.contains("cacheWrite30mTokens") && !value.contains("cacheWrite12hTokens"));
+    }
+    auto mismatch = details;
+    mismatch["cache_write_tokens_details"]["ttl_30m_tokens"] = 42;
+    auto count = meter(mismatch);
+    CHECK(count.at("cacheWriteTokens") == 44 && count.at("uncachedInputTokens") == 34);
+    CHECK(!count.contains("cacheWrite30mTokens") && !count.contains("cacheWrite12hTokens"));
+    auto old = meter({{"cached_tokens", 21}});
+    CHECK(!old.contains("cacheWriteTokens") && !old.contains("uncachedInputTokens"));
+    auto missing = meter({{"cache_write_tokens", 7}});
+    CHECK(missing.at("cacheWriteTokens") == 7 && !missing.contains("uncachedInputTokens"));
+    auto zeros = meter({{"cached_tokens", 0}, {"cache_write_tokens", 0}});
+    CHECK(zeros.at("uncachedInputTokens") == 100 && zeros.at("cacheWriteTokens") == 0);
+    auto badread = meter({{"cached_tokens", 101}, {"cache_write_tokens", 4}});
+    CHECK(!badread.contains("cachedTokens") && !badread.contains("uncachedInputTokens"));
+
+    auto spec = ask();
+    spec["model"] = "gpt-6.3-astra";
+    spec["system"] = "Preserve the route.";
+    const auto ordinary = submit(spec).at("body");
+    CHECK(ordinary.at("instructions") == spec.at("system"));
+    spec["developerPrefix"] = true;
+    auto first = submit(spec).at("body");
+    CHECK(!first.contains("instructions") && first.at("input").size() == 2);
+    CHECK(first.at("input")[0].at("role") == "developer");
+    CHECK(first.at("input")[0].at("content")[0].at("type") == "input_text");
+    CHECK(first.at("input")[0].at("content")[0].at("text") == spec.at("system"));
+    CHECK(first.at("input")[1] == ordinary.at("input")[0] && first.at("tools") == ordinary.at("tools"));
+    CHECK(!first.at("store").get<bool>() && !first.contains("prompt_cache_options"));
+    for (auto model : {"gpt-6.2-astra", "gpt-6.2-sol", "gpt-6.3-astra-2026-12-01"}) {
+        auto x = spec;
+        x["model"] = model;
+        CHECK(submit(x).at("body").at("input")[0].at("role") == "developer");
+    }
+    for (auto model : {"gpt-5.4", "gpt-6.1-terra", "gpt-6.3-astra-custom"}) {
+        auto x = spec;
+        x["model"] = model;
+        CHECK(submit(x).at("body").at("instructions") == spec.at("system"));
+    }
+    auto other = spec;
+    other["baseURL"] = "https://gateway.example/v1";
+    CHECK(submit(other).at("body").at("instructions") == spec.at("system"));
+    auto empty = spec;
+    empty.erase("system");
+    CHECK(submit(empty).at("body").at("input").size() == 1);
+    auto ctx = exchange_context(spec);
+    auto reply = parse(response(output()), ctx.get());
+    append_results(spec, reply);
+    auto changed = spec;
+    changed["developerPrefix"] = false;
+    CHECK(!submit(changed, ctx.get()).at("ok").get<bool>());
+    auto next = submit(spec, ctx.get());
+    CHECK(next.at("ok") == true);
+    CHECK(next.at("body").at("input")[0] == first.at("input")[0]);
+    next["body"]["input"].erase(0);
+    verify_wire(next);
+}
+
 void byte_boundaries() {
     const auto first = message("🚂 / 京都", "commentary"), last = message(" done", "final_answer");
     const auto call = fn("one", "São Paulo");
@@ -675,6 +758,7 @@ int main() {
         bounds();
         permutation_contract();
         integrity();
+        usage_breakdown_and_prefix();
         byte_boundaries();
         std::cout << "Responses history checks passed: " << checks << '\n';
         return 0;

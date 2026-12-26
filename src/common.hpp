@@ -317,7 +317,7 @@ struct RequestStamp {
 };
 
 struct ResponseTurn {
-    bool awaiting = false, closed = false;
+    bool awaiting = false, closed = false, developer_prefix = false;
     size_t count = 0;
     String first;
     RequestStamp credential, instructions;

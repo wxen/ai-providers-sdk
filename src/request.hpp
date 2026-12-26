@@ -540,6 +540,12 @@ inline J chat_request(Provider p, const J &o, const ContextPtr &ctx) {
             require(!params.contains(key), "conflicting_params");
     }
     Conversation chat(p, o, ctx, !tools.empty() && !answer);
+    // On these direct Responses models top-level instructions follow the
+    // user input and always incur the uncached rate. Keep this an explicit
+    // host choice. Do not change the provider's cache lifetime or store flag.
+    const bool developer_prefix =
+        p == Provider::Responses && direct && !chat.system.empty() &&
+        one_of(m, {"gpt-6.2-astra", "gpt-6.2-sol", "gpt-6.3-astra"}) && flag(o, "developerPrefix");
     if (answer) {
         answer_from_results(chat);
         tools = J::array();
@@ -567,8 +573,14 @@ inline J chat_request(Provider p, const J &o, const ContextPtr &ctx) {
         if (p == Provider::Responses) {
             path = "/responses";
             body["store"] = false;
+            if (developer_prefix) {
+                J block{{"type", "input_text"}, {"text", std::move(chat.system)}};
+                J lead{{"role", "developer"}, {"content", J::array({std::move(block)})}};
+                chat.items.insert(chat.items.begin(), std::move(lead));
+            } else if (!chat.system.empty()) {
+                body["instructions"] = std::move(chat.system);
+            }
             body["input"] = std::move(chat.items);
-            if (!chat.system.empty()) body["instructions"] = chat.system;
             if (max_tokens) body["max_output_tokens"] = max_tokens;
             if (effort != "auto") body["reasoning"]["effort"] = effort;
             if (ctx && !tools.empty()) body["include"] = J::array({"reasoning.encrypted_content"});
@@ -703,7 +715,7 @@ inline J chat_request(Provider p, const J &o, const ContextPtr &ctx) {
         issue = "invalid_output_limit";
     if (!issue.empty()) result["compatibilityIssue"] = issue;
     if (ctx) ctx->bind(p, o);
-    if (p == Provider::Responses) responses::prepare(ctx, o);
+    if (p == Provider::Responses) responses::prepare(ctx, o, developer_prefix);
     if (p == Provider::Messages)
         messages::prepare(ctx, o, result, messages::supports(m, direct, result.at("body"), get(o, "tools")));
     return result;

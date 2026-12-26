@@ -43,6 +43,36 @@ inline void record_usage(const J &source, J &target) {
         if (value.is_number_integer() && value >= 0) target[normalized] = value;
     }
 }
+// Responses cache reads and writes partition the reported input. Messages
+// reports its cache counts in addition to input_tokens, so never apply this
+// calculation to a Messages response. Absent counters must stay absent.
+inline void response_usage(const J &source, J &target) {
+    record_usage(source, target);
+    const auto &details = get(source, "input_tokens_details");
+    auto count = [](const J &value) -> int64_t {
+        return value.is_number_integer() && value >= 0 &&
+                       value <= (std::numeric_limits<int64_t>::max)()
+                   ? value.get<int64_t>()
+                   : -1;
+    };
+    const auto total = count(get(source, "input_tokens"));
+    const auto reads = count(get(details, "cached_tokens"));
+    const auto writes = count(get(details, "cache_write_tokens"));
+    if ((details.contains("cached_tokens") && reads < 0) || (total >= 0 && reads > total)) {
+        target.erase("cachedTokens");
+        return;
+    }
+    if (writes < 0 || (total >= 0 && writes > total - (reads < 0 ? 0 : reads))) return;
+    target["cacheWriteTokens"] = writes;
+    if (total >= 0 && reads >= 0) target["uncachedInputTokens"] = total - reads - writes;
+    const auto &lifetimes = get(details, "cache_write_tokens_details");
+    const auto short_write = count(get(lifetimes, "ttl_30m_tokens"));
+    const auto long_write = count(get(lifetimes, "ttl_12h_tokens"));
+    if (short_write >= 0 && long_write >= 0 && writes - short_write == long_write) {
+        target["cacheWrite30mTokens"] = short_write;
+        target["cacheWrite12hTokens"] = long_write;
+    }
+}
 inline String local_id() {
     static std::atomic<uint64_t> next{1};
     return "aip_generated_" + std::to_string(next.fetch_add(1, std::memory_order_relaxed));
@@ -306,7 +336,7 @@ class Decoder {
         frame.event(j, context, early, out["calls"], chunk);
         if (!frame.terminal.empty()) {
             const auto &response = j.contains("response") ? j.at("response") : j;
-            record_usage(get(response, "usage"), usage);
+            response_usage(get(response, "usage"), usage);
             stop = frame.terminal;
             done = true;
         }

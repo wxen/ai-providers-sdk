@@ -4,6 +4,8 @@
 
 为本地 AI 应用提供统一的 C 接口，底层用 C++17 实现。应用以同一种会话格式组织消息，SDK 按服务商协议构建请求。应用通过自己的网络层发送请求后，SDK 提取文本、工具调用和用量。运行库本身无需账号或后台服务。
 
+[Responses 缓存计量](docs/responses-cache.md)区分命中、不同保留时长的写入和普通输入。针对支持的 OpenAI 官方模型，客户端可选择把稳定指令放在开头的开发者消息中。
+
 [DeepSeek 适配](docs/integration.md#deepseek-accounting-and-closure)区分未上报的缓存数据和明确的零命中。最后一次请求可用已有工具结果作答，不再提供新的工具调用。
 
 ![应用通过 SDK 生成请求，由传输层发送。SDK 验证响应后将结果交回应用。](docs/media/flow.zh-CN.svg)

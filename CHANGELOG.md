@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- 2026-12-26 UTC. Separate OpenAI Responses cache reads, writes, retention buckets and ordinary input. Add opt-in developer message placement on verified direct GPT-6.2 and GPT-6.3 models and bind it to the tool exchange. See [cache accounting](docs/responses-cache.md).
+
 - Preserve provider item order across stateless Responses tool exchanges and account for the replayed assistant representation.
 
 * Add opt-in [Messages continuation](docs/resumption.md) for eligible Claude API requests. Keep complete assistant blocks in provider order, distinguish a paused response from a finished turn, and delay client calls until a confirmed tool stop. Ordinary requests retain their original wire settings. The C ABI version remains 1.

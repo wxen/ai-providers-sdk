@@ -26,7 +26,7 @@ inline void check_source(const ContextPtr &ctx, const J &o) {
             "context_mismatch");
 }
 
-inline void prepare(const ContextPtr &ctx, const J &o) {
+inline void prepare(const ContextPtr &ctx, const J &o, bool developer_prefix) {
     if (!ctx) return;
     auto &turn = ctx->responses;
     require(!turn.closed, "context_closed");
@@ -34,7 +34,9 @@ inline void prepare(const ContextPtr &ctx, const J &o) {
     const RequestStamp credential(str(o, "apiKey")), instructions(str(o, "system"));
     const size_t prior = turn.history.size();
     if (prior) {
-        require(credential == turn.credential && instructions == turn.instructions, "context_mismatch");
+        require(credential == turn.credential && instructions == turn.instructions &&
+                    developer_prefix == turn.developer_prefix,
+                "context_mismatch");
         const size_t extra = turn.awaiting ? 0 : turn.count + 1;
         require(rows.size() == prior + extra, "context_mismatch");
         for (size_t i = 0; i < prior; ++i)
@@ -71,6 +73,7 @@ inline void prepare(const ContextPtr &ctx, const J &o) {
     turn.history.swap(next);
     turn.credential = credential;
     turn.instructions = instructions;
+    turn.developer_prefix = developer_prefix;
     turn.awaiting = true;
 }
 

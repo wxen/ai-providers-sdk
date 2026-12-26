@@ -4,6 +4,8 @@
 
 A C++17 library with a C interface for local AI applications. Build a provider request from one conversation format, send it through the application's network stack, then read text, tool calls and usage from the response. No background service or account is required to run the library.
 
+[Responses cache accounting](docs/responses-cache.md) distinguishes reads, writes by lifetime and ordinary input. Hosts can opt into a reusable developer prefix on supported direct OpenAI models.
+
 The [DeepSeek integration](docs/integration.md#deepseek-accounting-and-closure) separates missing cache readings from reported zeroes. A final request can use completed results without offering further tools.
 
 ![Requests flow from the app through the SDK to the transport. Validated results return to the app.](docs/media/flow.en.svg)
