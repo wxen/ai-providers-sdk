@@ -540,6 +540,18 @@ static void services() {
     CHECK(r.at("images").at(0).at("data") == "YWJj");
     q = spec("google-video", "gemini-omni-1.2-flash");
     q["prompt"] = "A fern in a breeze.";
+    CHECK(!request(q).at("body").at("response_format").contains("duration"));
+    for (int seconds : {3, 15}) {
+        q["seconds"] = seconds;
+        CHECK(request(q).at("body").at("response_format").at("duration") ==
+              std::to_string(seconds) + "s");
+    }
+    for (int seconds : {1, 2, 16, 30}) {
+        q["seconds"] = seconds;
+        CHECK(request(q).at("error") == "invalid_number");
+    }
+    q["seconds"] = 3.5;
+    CHECK(request(q).at("error") == "invalid_number");
     q["seconds"] = 8;
     r = request(q);
     CHECK(r.at("body").at("response_format").at("duration") == "8s" &&
@@ -597,6 +609,23 @@ static void services() {
     CHECK(request(q).at("event").at("type") == "session.input_audio.append");
     q["action"] = "close";
     CHECK(request(q).at("event").at("type") == "session.close");
+    // Each duration is a cumulative snapshot, not a token count or a delta.
+    for (const char *type : {"session.usage.updated", "session.closed"}) {
+        for (auto seconds : {0.0, 7.0, 12.5}) {
+            r = parse("openai-live", {{"type", type}, {"usage", {{"seconds", seconds}}}});
+            CHECK(r.at("usage").at("durationSeconds") == seconds);
+            CHECK(!r.at("usage").contains("totalTokens"));
+            CHECK(r.at("done") == (S(type) == "session.closed"));
+        }
+        for (const auto &invalid : J::array({-1, nullptr, "7", false, 1e25})) {
+            r = parse("openai-live", {{"type", type}, {"usage", {{"seconds", invalid}}}});
+            CHECK(!r.at("usage").contains("durationSeconds"));
+        }
+    }
+    CHECK(!parse("openai-live", {{"type", "session.closed"}})
+               .at("usage").contains("durationSeconds"));
+    CHECK(!parse("openai-live", {{"type", "session.started"}, {"usage", {{"seconds", 9}}}})
+               .at("usage").contains("durationSeconds"));
     CHECK(parse("openai-live", {{"type", "session.output_transcript.delta"}, {"delta", "hello"}})
               .at("text") == "hello");
     q = spec("elevenlabs", "eleven_v4");
@@ -637,6 +666,35 @@ static void services() {
         R"({"models":[{"name":"models/fast"},{"name":"models/fast"},{"name":"models/large"}]})");
     r = request({{"op", "parseModels"}, {"provider", "google"}, {"data", list}});
     CHECK(r.at("models") == J::array({"fast", "large"}));
+    const auto catalog = [](const J &data) {
+        return request({{"op", "parseModels"}, {"provider", "openai"}, {"data", data}});
+    };
+    CHECK(catalog(J::parse(R"({"data":[{"name":"vendor/name"},{"id":"vendor/id"},
+        {"id":"stopped","error":{"code":42}},{"id":"embed","supports_chat":false}]})"))
+              .at("models") == J::array({"vendor/name","vendor/id"}));
+    CHECK(catalog(J::parse(R"({"models":[{"id":"models/demo"}]})")).at("models") == J::array({"demo"}));
+    for (const auto &bad : {R"({"data":{}})", R"({"models":"name"})", R"({"data":[],"data":[]})",
+                            R"({"error":{"type":"denied"},"data":[{"id":"ignored"}]})"}) {
+        CHECK(!catalog(bad).at("ok").get<bool>());
+    }
+    auto mixed = J::parse(R"([
+        {"id":"vendor/compact","type":"chat","running":true},
+        {"id":"vendor/compact","type":"chat"},
+        {"id":"vendor/serverless","type":"chat","running":false},
+        {"id":"vendor/embeddings","type":"embedding","running":true},
+        {"id":"vendor/missing","type":null},
+        {"id":1024,"type":"chat"},
+        {"id":"bad\nname"},{"id":"plain"},
+        {"model_id":"voice","can_do_text_to_speech":true},
+        {"model_id":"transcriber","can_do_text_to_speech":false},
+        false, null, 42
+    ])");
+    for (const auto &payload : {mixed, J(mixed.dump())}) {
+        r = request({{"op", "parseModels"}, {"provider", "openai"}, {"data", payload}});
+        CHECK(r.at("models") == J::array({"vendor/compact", "vendor/serverless", "plain"}));
+        r = request({{"op", "parseModels"}, {"provider", "elevenlabs"}, {"data", payload}});
+        CHECK(r.at("models") == J::array({"voice"}));
+    }
 }
 static void web_requests() {
     // Callers without webAction keep the existing Exa wire contract.

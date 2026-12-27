@@ -13,20 +13,44 @@ inline const char *failure_code(const J &packet) {
     if ((!type.is_null() && type != "response" && type != "error" && type != "response.failed") ||
         (!status.is_null() && status != "failed"))
         return "provider_error";
-    auto exhausted = [](const J &error) {
-        for (auto key : {"type", "code"}) {
-            const auto &value = get(error, key);
-            if (value == "insufficient_quota" || value == "credit_balance_exhausted") return true;
-        }
-        return false;
+    // A mixed response with usable output or user data cannot be a
+    // replayable quota failure, even if a gateway attached an error object.
+    auto mixed = [](const J &value) {
+        for (auto key : {"choices", "candidates", "messages", "input", "input_text", "role", "content",
+                         "refusal", "text", "output_text", "tool_calls", "data", "models", "delta", "prompt"})
+            if (value.contains(key)) return true;
+        const auto &message = get(value, "message");
+        if (!message.is_null() && !message.is_string()) return true;
+        const auto &object = get(value, "object");
+        if (!object.is_null() && object != "response" && object != "error") return true;
+        const auto &output = get(value, "output");
+        return !output.is_null() && !(output.is_array() && output.empty());
+    };
+    if (mixed(packet) || (type != "response.failed" && packet.contains("response"))) return "provider_error";
+    if (packet.contains("error") && !get(packet, "code").is_null()) return "provider_error";
+    auto exhausted = [&](const J &error) {
+        if (!error.is_object() || mixed(error)) return false;
+        const auto &code = get(error, "code"), &kind = get(error, "type");
+        auto recognized = [](const J &value) {
+            return value == "insufficient_quota" || value == "credit_balance_exhausted";
+        };
+        return (recognized(code) && (kind.is_null() || recognized(kind))) ||
+               (recognized(kind) && code.is_null());
     };
     if (type == "response.failed") {
         const auto &response = get(packet, "response");
         const auto &state = get(response, "status");
-        if (!state.is_null() && state != "failed") return "provider_error";
-        if (exhausted(get(response, "error"))) return "quota";
+        if ((!state.is_null() && state != "failed") || mixed(response) ||
+            (!response.is_null() && !response.is_object())) return "provider_error";
+        if (!get(response, "error").is_null()) {
+            if (!get(packet, "error").is_null()) return "provider_error";
+            return exhausted(get(response, "error")) ? "quota" : "provider_error";
+        }
     }
-    if (exhausted(get(packet, "error")) || (type == "error" && exhausted(packet))) return "quota";
+    if (exhausted(get(packet, "error"))) return "quota";
+    if (type == "error" && !packet.contains("error") &&
+        (get(packet, "code") == "insufficient_quota" || get(packet, "code") == "credit_balance_exhausted"))
+        return "quota";
     return "provider_error";
 }
 

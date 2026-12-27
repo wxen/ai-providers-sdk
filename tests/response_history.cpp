@@ -8,6 +8,7 @@
 #include <nlohmann/json.hpp>
 #include <stdexcept>
 #include <string>
+#include <tuple>
 #include <vector>
 
 namespace {
@@ -646,6 +647,62 @@ void integrity() {
     CHECK(restored.at("body").at("input").at(1).at("arguments") == call.at("arguments"));
 }
 
+void model_rejections() {
+    const J http{{"ok", true}, {"reason", "http"}};
+    const J blocked{{"ok", true}, {"reason", "balance_rejected"}};
+    auto check_http = [&](int status, const S &raw, bool match) {
+        for (auto name : {"openai", "openai-responses", "deepseek", "anthropic", "google"}) {
+            auto result = submit({{"op", "classifyModelRejection"}, {"provider", name},
+                                  {"status", status}, {"data", raw}});
+            CHECK(result == (match ? blocked : http));
+        }
+    };
+    for (auto [status, label, name] : {std::tuple{403, "code", "insufficient_balance"},
+                                       std::tuple{400, "code", "Arrearage"},
+                                       std::tuple{402, "type", "insufficient_balance_error"},
+                                       std::tuple{429, "code", "credit_balance_exhausted"}}) {
+        const J packet{{"error", {{label, name}, {"message", "private-response"}}}};
+        const S raw = packet.dump();
+        for (int value : {0, 200, 400, 401, 402, 403, 407, 422, 429, 500})
+            check_http(value, raw, status == value);
+        check_http(status, raw + S(8192 - raw.size(), ' '), true);
+        check_http(status, raw + S(8193 - raw.size(), ' '), false);
+        check_http(status, raw + S(1, '\0') + "trailing", false);
+        check_http(status, raw + raw, false);
+        for (auto field : {"choices", "output", "candidates", "role", "content", "input", "data",
+                           "models", "messages", "tool_calls", "refusal", "response", "unrelated"}) {
+            J mixed = packet;
+            mixed[field] = J::array({"model output"});
+            check_http(status, mixed.dump(), false);
+        }
+        J conflict = packet;
+        conflict["error"][S(label) == "code" ? "type" : "code"] = "authentication_error";
+        check_http(status, conflict.dump(), false);
+        J route{{"op", "route"}, {"status", status}, {"failure", "balance_rejected"},
+                {"hasNextKey", true}, {"hasNextProvider", true}, {"allowProviderFallback", true}};
+        CHECK(submit(route).at("action") == "stop");
+        CHECK(parse(packet).at("error") == (status == 429 ? "quota" : "provider_error"));
+    }
+    check_http(403, R"({"error":{"code":"insufficient_balance","code":"invalid_api_key"}})", false);
+    check_http(400, R"({"error":{"code":"arrearage"}})", false);
+    check_http(402, R"({"error":{"code":"insufficient_balance_error"}})", false);
+    check_http(429, R"({"error":{"message":"credit_balance_exhausted"}})", false);
+    check_http(429, R"({"error":{"type":"insufficient_quota","code":"rate_limit_exceeded"}})", false);
+    check_http(429, R"({"error":{"code":"insufficient_quota"}})", false);
+    check_http(429, R"({"error":{"code":"credit_balance_exhausted","type":"insufficient_quota"}})", true);
+    check_http(429, R"({"type":"error","error":{"type":"credit_balance_exhausted"}})", true);
+    for (const auto &raw : {"", "not JSON", "{}", "[]", "null", "{", R"({"code":"insufficient_balance"})",
+                            R"({"error":"insufficient_balance"})", R"({"error":{"code":["insufficient_balance"]}})"})
+        check_http(403, raw, false);
+    for (int status : {0, 200, 401, 403, 407, 429, 500}) {
+        J route{{"op", "route"}, {"status", status}, {"failure", "balance_rejected"},
+                {"hasNextKey", true}, {"hasNextProvider", true}, {"allowProviderFallback", true},
+                {"proxyHandshake", true}, {"allowDirectOnProxyAuth", true}};
+        CHECK(submit(route).at("action") == "stop");
+    }
+    CHECK(submit({{"op", "route"}, {"status", 429}, {"hasNextKey", true}}).at("action") == "next_key");
+}
+
 void account_errors() {
     const J detail{{"type", "insufficient_quota"},
                    {"code", "credit_balance_exhausted"},
@@ -681,6 +738,17 @@ void account_errors() {
     expect({{"status", "cancelled"}, {"error", detail}}, generic);
     expect({{"type", "response.failed"}, {"response", {{"status", "cancelled"}, {"error", detail}}}}, generic);
     expect({{"status", "completed"}, {"error", detail}}, generic);
+    expect({{"type", "error"}, {"code", "invalid_api_key"}, {"error", detail}}, generic);
+    expect({{"object", "chat.completion"}, {"error", detail}}, generic);
+    expect({{"message", {{"role", "assistant"}, {"content", "reply"}}}, {"error", detail}}, generic);
+    expect({{"error", {{"type", "insufficient_quota"}, {"code", "invalid_api_key"}}}}, generic);
+    expect({{"error", {{"code", "credit_balance_exhausted"}, {"type", "rate_limit_error"}}}}, generic);
+    for (auto field : {"output", "choices", "candidates", "role", "content", "input", "data", "models"}) {
+        J mixed{{"error", detail}, {field, J::array({"output"})}};
+        expect(mixed, generic);
+        expect({{"type", "response.failed"}, {"response", mixed}}, generic);
+    }
+    expect({{"status", "failed"}, {"error", detail}, {"output", J::array()}}, quota);
     expect({{"type", "response.output_text.delta"}, {"error", detail}}, generic);
 
     // Only provider failure envelopes qualify. A model can quote an entire error packet.
@@ -837,6 +905,7 @@ int main() {
         permutation_contract();
         integrity();
         account_errors();
+        model_rejections();
         usage_breakdown_and_prefix();
         byte_boundaries();
         std::cout << "Responses history checks passed: " << checks << '\n';

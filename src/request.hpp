@@ -614,6 +614,22 @@ inline J chat_request(Provider p, const J &o, const ContextPtr &ctx) {
     }
     if (!tools.empty()) body["tools"] = std::move(tools);
     chat_params(p, o, body, direct);
+    const auto cache = str(o, "messageCache", "off");
+    if (cache != "off") {
+        require(p == Provider::Messages && one_of(cache, {"prefix", "conversation"}), "invalid_cache_mode");
+        // Explicit custom parameters remain under the caller's control. Do not
+        // mix two policies or attach metadata to prior assistant content.
+        require(!body.contains("cache_control"), "conflicting_params");
+        const J marker{{"type", "ephemeral"}};
+        if (body.contains("system")) {
+            require(body.at("system").is_string(), "conflicting_params");
+            J block{{"type", "text"}, {"text", std::move(body["system"])}, {"cache_control", marker}};
+            body["system"] = J::array({std::move(block)});
+        } else if (!get(body, "tools").empty()) {
+            body["tools"].back()["cache_control"] = marker;
+        }
+        if (cache == "conversation") body["cache_control"] = marker;
+    }
     if (p == Provider::Responses) require(!flag(body, "background"), "reserved_param");
     if (flag(o, "finishOnly")) {
         // Keep the original tool schemas and opaque continuation context on the

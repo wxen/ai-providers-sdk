@@ -164,6 +164,46 @@ void append_results(J &q, const J &result, const S &assistant) {
                                  {"content", "Found."}});
 }
 
+void message_cache() {
+    auto base = request(false);
+    base["baseURL"] = "https://relay.example/anthropic/v1";
+    const auto original = once(base).at("body");
+    const J marker{{"type", "ephemeral"}};
+    CHECK(!original.contains("cache_control") && original.at("system").is_string());
+    auto q = base;
+    q["messageCache"] = "off";
+    CHECK(once(q).at("body") == original);
+    q["messageCache"] = "prefix";
+    const auto cached = once(q).at("body");
+    CHECK(cached.at("system").size() == 1);
+    const auto &anchor = cached.at("system").front();
+    CHECK(anchor.at("text") == original.at("system") && anchor.at("type") == "text");
+    CHECK(anchor.at("cache_control") == marker && !cached.contains("cache_control"));
+    CHECK(cached.at("messages") == original.at("messages"));
+    CHECK(cached.at("tools") == original.at("tools"));
+    q["messageCache"] = "conversation";
+    auto conversation = once(q).at("body");
+    CHECK(conversation.at("cache_control") == marker);
+    conversation.erase("cache_control");
+    CHECK(conversation == cached);
+    q.erase("system");
+    q["messageCache"] = "prefix";
+    auto body = once(q).at("body");
+    CHECK(body.at("tools").back().at("cache_control") == marker);
+    CHECK(!body.contains("system") && !body.contains("cache_control"));
+    q.erase("tools");
+    CHECK(once(q).at("body").at("messages") == original.at("messages"));
+    auto invalid = base;
+    invalid["messageCache"] = "permanent";
+    CHECK(once(invalid).at("error") == "invalid_cache_mode");
+    invalid["messageCache"] = "conversation";
+    invalid["params"]["cache_control"] = marker;
+    CHECK(once(invalid).at("error") == "conflicting_params");
+    invalid.erase("params");
+    invalid["provider"] = "openai";
+    CHECK(once(invalid).at("error") == "invalid_cache_mode");
+}
+
 void availability() {
     for (const auto *model :
          {"claude-opus-4-8", "claude-opus-5-6", "claude-sonnet-5", "claude-haiku-5-5",
@@ -775,6 +815,7 @@ void bounds_and_terminal() {
 
 int main() {
     try {
+        message_cache();
         availability();
         buffered();
         ordinary();

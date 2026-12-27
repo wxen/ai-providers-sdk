@@ -47,6 +47,12 @@ J execute(const J &o, const ContextPtr &ctx) {
         return web::execute(o, op);
     }
     auto p = provider(o);
+    if (op == "classifyModelRejection") {
+        require(!ctx && is_chat(p), "unsupported_operation");
+        const auto status = integer(o, "status", 0, 0, 599);
+        const bool rejected = balance_rejection(status, get(o, "data"));
+        return {{"ok", true}, {"reason", rejected ? "balance_rejected" : "http"}};
+    }
     if (op == "models") return models_request(p, o);
     if (op == "event") return live_event(p, o);
     if (op == "poll") return video_poll(p, o);
@@ -80,7 +86,7 @@ J execute(const J &o, const ContextPtr &ctx) {
             // Responses uses the same typed error handling for JSON and SSE.
             if ((p != Provider::Responses || op != "parse") && !get(d, "error").is_null())
                 throw Failure{"provider_error"};
-            if (op == "parseModels") return models_response(d);
+            if (op == "parseModels") return models_response(p, d);
             if (!is_chat(p)) return service_response(p, d);
             require(!ctx || ctx->active_streams == 0, "context_busy");
             Decoder decoder(p, false, ctx);

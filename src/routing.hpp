@@ -4,6 +4,51 @@
 #include "common.hpp"
 
 namespace aip {
+// Called only for complete non-success HTTP bodies from model requests.
+// Return an enum alone. An explicit balance diagnosis cannot authorize replay.
+inline bool balance_rejection(int status, const J &data) {
+    if (status != 400 && status != 402 && status != 403 && status != 429) return false;
+    if (!data.is_string()) return false;
+    const auto &raw = data.get_ref<const String &>();
+    if (raw.empty() || raw.size() > 8192 || raw.find('\0') != String::npos) return false;
+    J packet;
+    try {
+        packet = parse_json(raw, 8192);
+    } catch (const Failure &) {
+        return false;
+    }
+    const auto &error = get(packet, "error");
+    if (!packet.is_object() || !error.is_object()) return false;
+    // Exact, closed envelopes exclude successful responses, prompts, model
+    // catalogs, tool payloads, quoted error text and conflicting status fields.
+    for (const auto &item : packet.items()) {
+        const auto &key = item.key();
+        const auto &value = item.value();
+        if (key == "error") continue;
+        if ((key == "type" || key == "object") && value == "error") continue;
+        if (key == "status" && (value == "failed" || (value.is_number_integer() && value == status)))
+            continue;
+        if (one_of(key, {"request_id", "requestId", "trace_id"}) && value.is_string()) continue;
+        return false;
+    }
+    for (const auto &item : error.items()) {
+        if (!one_of(item.key(), {"type", "code", "param", "message", "request_id", "requestId", "trace_id"}) ||
+            (!item.value().is_null() && !item.value().is_string()))
+            return false;
+    }
+    const auto code = str(error, "code"), type = str(error, "type");
+    if (status == 400)
+        return code == "Arrearage" && one_of(type, {"", "Arrearage", "invalid_request_error"});
+    if (status == 403)
+        return code == "insufficient_balance" &&
+               one_of(type, {"", "insufficient_balance", "insufficient_balance_error", "invalid_request_error"});
+    if (status == 402)
+        return type == "insufficient_balance_error" &&
+               one_of(code, {"", "insufficient_balance", "insufficient_balance_error"});
+    return (code == "credit_balance_exhausted" && one_of(type, {"", "insufficient_quota", "credit_balance_exhausted"})) ||
+           (type == "credit_balance_exhausted" && one_of(code, {"", "insufficient_quota"}));
+}
+
 // Stateless so the host can bind every retry to the original user action,
 // its deadline, cancellation signal and the applicable provider budget.
 inline J route(const J &o) {
@@ -24,6 +69,7 @@ inline J route(const J &o) {
     if (elapsed >= cap) return decide("stop", "attempt_limit");
     if (one_of(failure, {"tls", "certificate", "redirect", "invalid_config"}))
         return decide("stop", "transport_policy");
+    if (failure == "balance_rejected") return decide("stop", "balance_rejected");
     if (status == 407 || failure == "proxy_auth") {
         // Only explicit tunnel rejection qualifies. A 407 received inside an
         // already established tunnel must not trigger direct egress.

@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- Add opt-in [ephemeral Messages cache markers](docs/providers.md#messages-prompt-caching) for a stable prefix or the complete conversation. The SDK default remains off.
+- Decode chat catalog arrays and keep speech capability filtering separate. Reject malformed catalog envelopes and filter duplicate entries.
+- Distinguish explicit billing failures from a generic HTTP rejection. Reject conflicting Responses output and error fields as a provider error. [Host integration](docs/providers.md#model-rejection-diagnostics)
+- Preserve reported GPT-Live duration and validate the explicit duration range for Gemini Omni 1.2 Flash. Existing C ABI entry points are unchanged.
+
 - 2026-12-26 UTC. Give the Gemini token ceiling static storage so MSVC can use it in a captureless lambda. The bound and usage arithmetic are unchanged.
 
 - 2026-12-26 UTC. Classify explicit Responses credit failures as `quota` even in HTTP 200 streams. Previously they collapsed to `provider_error` and an eligible backup key was never considered. Pass the new failure to the existing route decision and respect its replay guard. This does not infer credit from message text, change credentials, or retry a completed action. [Provider contract](docs/providers.md)

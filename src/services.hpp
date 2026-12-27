@@ -21,7 +21,7 @@ inline J models_request(Provider p, const J &o) {
     }
     return http(p, o, "/models");
 }
-inline J models_response(const J &d) {
+inline J models_response(Provider provider, const J &d) {
     J models = J::array();
     std::set<String> seen;
     auto add = [&](String id) {
@@ -30,19 +30,30 @@ inline J models_response(const J &d) {
         if (seen.insert(id).second) models.push_back(std::move(id));
     };
     if (d.is_array()) {
-        for (const auto &m : d)
-            if (flag(m, "can_do_text_to_speech", true)) add(str(m, "model_id"));
-    } else if (d.contains("models"))
-        for (const auto &m : d.at("models"))
-            add(str(m, "name"));
-    else if (d.contains("stt"))
-        for (const auto &m : d.at("stt"))
-            add(str(m, "canonical_name", str(m, "name")));
-    else if (d.contains("data"))
-        for (const auto &m : d.at("data"))
-            add(str(m, "id"));
-    else
-        throw Failure{"invalid_response"};
+        require(provider == Provider::Chat || provider == Provider::Speech, "invalid_response");
+        for (const auto &m : d) {
+            if (!m.is_object() || !get(m, "error").is_null()) continue;
+            if (provider == Provider::Chat) {
+                // A mixed array can include embeddings and speech models. A serverless
+                // entry may be callable even if a persistent deployment is not running.
+                if (m.contains("type") && get(m, "type") != "chat") continue;
+                if (get(m, "id").is_string()) add(str(m, "id"));
+            } else if (flag(m, "can_do_text_to_speech", true)) {
+                add(str(m, "model_id"));
+            }
+        }
+    } else {
+        const char *field = d.contains("models") ? "models" : d.contains("stt") ? "stt" : "data";
+        const auto &rows = get(d, field);
+        require(rows.is_array(), "invalid_response");
+        for (const auto &m : rows) {
+            if (!m.is_object() || !get(m, "error").is_null()) continue;
+            if (provider == Provider::Chat && get(m, "supports_chat") == false) continue;
+            const char *key = d.contains("models") ? "name" : d.contains("stt") ? "canonical_name" : "id";
+            if (!m.contains(key)) key = d.contains("models") ? "id" : "name";
+            if (get(m, key).is_string()) add(str(m, key));
+        }
+    }
     J result = {{"ok", true}, {"models", std::move(models)}};
     if (d.contains("nextPageToken")) result["nextPageToken"] = str(d, "nextPageToken");
     if (flag(d, "has_more")) result["after"] = str(d, "last_id");
@@ -95,8 +106,11 @@ inline J build_video(Provider p, const J &o) {
               {"response_format", {{"type", "video"}}}};
     if (hosted) body["response_format"]["delivery"] = "uri";
     if (o.contains("aspectRatio")) body["response_format"]["aspect_ratio"] = str(o, "aspectRatio");
-    if (o.contains("seconds"))
-        body["response_format"]["duration"] = std::to_string(integer(o, "seconds", 8, 1, 30)) + "s";
+    if (o.contains("seconds")) {
+        const bool flash = model == "gemini-omni-1.2-flash";
+        const int duration = integer(o, "seconds", 8, flash ? 3 : 1, flash ? 15 : 30);
+        body["response_format"]["duration"] = std::to_string(duration) + "s";
+    }
     apply_params(o, body);
     return http(p, o, "/interactions", std::move(body));
 }
@@ -317,7 +331,14 @@ inline J service_response(Provider p, const J &d) {
         if (type == "interaction.requires_reconnection") out["reconnect"] = true;
         if (type == "output.interrupted") out["interrupted"] = true;
         copy_key(d, out, "interaction_id", "interactionID");
-        record_usage(get(d, "usage"), out["usage"]);
+        const auto &usage = get(d, "usage");
+        record_usage(usage, out["usage"]);
+        // GPT-Live sends cumulative duration. Never sum successive updates.
+        if (p == Provider::GPTLive && one_of(type, {"session.usage.updated", "session.closed"})) {
+            const auto &seconds = get(usage, "seconds");
+            if (seconds.is_number() && seconds >= 0 && seconds <= (std::numeric_limits<int64_t>::max)())
+                out["usage"]["durationSeconds"] = seconds;
+        }
     } else if (p == Provider::Image) {
         require(get(d, "data").is_array(), "invalid_response");
         out["images"] = J::array();
