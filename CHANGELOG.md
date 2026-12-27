@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Build request and event JSON without rescanning preceding siblings. Preserve duplicate-key rejection, depth limits, UTF-8 validation and the existing C ABI. Add a long conversation round trip.
+
 - Add opt-in [ephemeral Messages cache markers](docs/providers.md#messages-prompt-caching) for a stable prefix or the complete conversation. The SDK default remains off.
 - Decode chat catalog arrays and keep speech capability filtering separate. Reject malformed catalog envelopes and filter duplicate entries.
 - Distinguish explicit billing failures from a generic HTTP rejection. Reject conflicting Responses output and error fields as a provider error. [Host integration](docs/providers.md#model-rejection-diagnostics)

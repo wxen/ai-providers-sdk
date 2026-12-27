@@ -97,26 +97,68 @@ inline void copy_key(const J &from, J &to, const char *key, const char *rename =
     if (from.contains(key) && !from.at(key).is_null()) to[rename ? rename : key] = from.at(key);
 }
 
+// A filtering DOM callback scans every preceding sibling when it closes
+// each object, even when nothing is discarded. Like the agents SDK, build
+// one container per level with nlohmann's public SAX interface. Its lexer
+// still validates JSON syntax, UTF-8, numeric ranges and trailing input.
+struct CheckedInput final : J::json_sax_t {
+    struct Frame {
+        J value;
+        String key;
+    };
+    std::vector<Frame> stack;
+    J root;
+
+    void check_depth() const { require(stack.size() <= 64, "limit"); }
+
+    bool add(J value) {
+        check_depth();
+        if (stack.empty())
+            root = std::move(value);
+        else if (stack.back().value.is_array())
+            stack.back().value.push_back(std::move(value));
+        else
+            stack.back().value.emplace(std::move(stack.back().key), std::move(value));
+        return true;
+    }
+    bool open(J value) {
+        check_depth();
+        stack.push_back({std::move(value), {}});
+        return true;
+    }
+    bool close() {
+        auto value = std::move(stack.back().value);
+        stack.pop_back();
+        return add(std::move(value));
+    }
+    bool key(String &name) override {
+        check_depth();
+        require(!stack.back().value.contains(name), "duplicate_key");
+        stack.back().key = name;
+        return true;
+    }
+    bool null() override { return add(nullptr); }
+    bool boolean(bool v) override { return add(v); }
+    bool number_integer(number_integer_t v) override { return add(v); }
+    bool number_unsigned(number_unsigned_t v) override { return add(v); }
+    bool number_float(number_float_t v, const String &) override { return add(v); }
+    // Copy the payload, allowing the lexer to reuse its scratch buffer.
+    bool string(String &v) override { return add(v); }
+    bool binary(binary_t &v) override { return add(std::move(v)); }
+    bool start_object(size_t) override { return open(J::object()); }
+    bool end_object() override { return close(); }
+    bool start_array(size_t) override { return open(J::array()); }
+    bool end_array() override { return close(); }
+    bool parse_error(size_t, const String &, const J::exception &) override { return false; }
+};
+
 inline J parse_json(View data, size_t limit = max_input) {
     require(!data.empty(), "invalid_json");
     require(data.size() <= limit, "limit");
-    // Bound recursion before the parser descends, and reject duplicate keys.
-    // In particular, never execute a tool where parsers can disagree on values.
-    std::vector<std::set<String, std::less<>>> keys;
-    auto check = [&](int depth, J::parse_event_t event, J &v) {
-        require(depth >= 0 && depth <= 64, "limit");
-        if (event == J::parse_event_t::object_start)
-            keys.emplace_back();
-        else if (event == J::parse_event_t::object_end)
-            keys.pop_back();
-        else if (event == J::parse_event_t::key) {
-            require(!keys.empty() && keys.back().insert(v.get_ref<const String &>()).second,
-                    "duplicate_key");
-        }
-        return true;
-    };
     try {
-        return J::parse(data.begin(), data.end(), check);
+        CheckedInput parser;
+        require(J::sax_parse(data.begin(), data.end(), &parser), "invalid_json");
+        return std::move(parser.root);
     } catch (const J::exception &) {
         throw Failure{"invalid_json"};
     }

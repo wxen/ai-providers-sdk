@@ -80,6 +80,32 @@ static void input_validation() {
     CHECK(read(aip_call("{\"op\":\"models\",\"op\":\"route\"}")).at("error") == "duplicate_key");
     S deep = "{\"q\":" + S(128, '[') + "1" + S(128, ']') + "}";
     CHECK(read(aip_call(deep.c_str())).at("error") == "limit");
+    for (const char *bad : {
+             R"({"op":"models","provider":"openai","z":{"a":false,"a":null}})",
+             R"({"op":"models","provider":"openai","z":[{"x":1},{"x":2,"\u0078":3}]})",
+             R"({"op":"models","provider":"openai","z":{"":true,"":[]}})"}) {
+        CHECK(read(aip_call(bad)).at("error") == "duplicate_key");
+    }
+    const S before = R"({"op":"models","provider":"openai","z":)";
+    auto nested = [&](int depth, const S &value) {
+        auto text = before + S(depth, '[') + value + S(depth, ']') + "}";
+        return read(aip_call(text.c_str()));
+    };
+    CHECK(nested(63, "true").at("ok") == true);
+    CHECK(nested(64, "true").at("error") == "limit");
+    CHECK(nested(63, "{}").at("ok") == true);
+    CHECK(nested(64, "{}").at("error") == "limit");
+    CHECK(nested(18, "1e9999").at("error") == "invalid_json");
+    CHECK(read(aip_call((before + "null} trailing").c_str())).at("error") == "invalid_json");
+    {
+        auto conversation = spec("openai");
+        auto &messages = conversation.at("messages");
+        for (size_t i = 1; i <= 12000; ++i) {
+            messages.push_back({{"role", i % 2 ? "assistant" : "user"},
+                                {"content", "line-" + std::to_string(i)}});
+        }
+        CHECK(request(conversation).at("body").at("messages") == messages);
+    }
     J q = spec("openai");
     for (auto *url : {"https:///host", "http://localhost:8080",
                       "https://"

@@ -10,6 +10,8 @@ This release was checked on arm64 macOS with Apple Clang 21 using static and sha
 
 ## Performance
 
+The parser uses the public SAX interface in the pinned JSON library. It constructs each object and array while checking depth and duplicate keys, including equivalent escaped names. The contract suite compares all 12,001 outgoing messages against their inputs. Benchmark a representative history as well as individual stream events. Client-side parsing, model time and rendering should be measured separately.
+
 ```sh
 cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DAIP_FETCH_JSON=ON -DAIP_BUILD_BENCHMARK=ON
 cmake --build build --config Release
