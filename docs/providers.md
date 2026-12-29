@@ -131,3 +131,9 @@ For `openai-responses`, a failed JSON response or SSE event can exhaust the acco
 Pass `"failure":"quota"` to `route` alongside the original HTTP status. Discard the failed stream and context. With no eligible alternate route, the decision is `stop`. Supply `rate_limit` separately for a verified transient limit. HTTP 429 alone does not establish an exhausted balance.
 
 Set `outputStarted`, `toolStarted`, or `unsafeReplay` to prevent a duplicate request after work has begun. The SDK does not infer whether an ambiguous timeout occurred before a charge. Mark potentially billable operations as unsafe to repeat. A status of 407 from an origin inside a completed tunnel cannot authorize a direct connection.
+
+## DeepSeek length stops
+
+A completed DeepSeek chat response can include the optional boolean `textOnlyLimit`. The decoder emits `true` on an explicit `length` stop with no refusal, no ambiguous choice and no structured tool fragment in the selected message or earlier stream deltas. It remains present on later usage batches and the final take for that response. The wire field is never trusted. A missing field is inconclusive, including on older SDKs. Empty outgoing calls alone are insufficient because truncation discards incomplete calls.
+
+Keep diagnostics local to the request. The signal does not prove why output ran out or how much was spent on reasoning. Check measured usage, the effective request cap, the absence of visible content and earlier tool activity separately. Preserve the original error and any partial text. Never retry or raise a spending limit from this signal.

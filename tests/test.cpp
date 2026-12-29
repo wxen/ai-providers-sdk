@@ -1404,8 +1404,72 @@ static void cache_and_terminal() {
     CHECK(parse("deepseek",base)["text"]==base["choices"][0]["message"]["content"]);
 }
 
+static void deepseek_limit_evidence() {
+    const auto length = J::parse(
+        R"({"choices":[{"message":{"content":null},"finish_reason":"length"}]})");
+    const auto fragment = J::parse(
+        R"({"tool_calls":[{"index":0,"id":"a","function":{"name":"lookup","arguments":"{"}}]})");
+    const auto tail = J::parse(
+        R"({"choices":[],"usage":{"completion_tokens":32,"completion_tokens_details":{"reasoning_tokens":32}}})");
+    const auto last = J::parse(R"({"choices":[{"delta":{},"finish_reason":"length"}]})");
+    auto full = length;
+    full["choices"][0]["message"]["tool_calls"] = J::array();
+    CHECK(parse("deepseek", full).at("textOnlyLimit") == true);
+    full["choices"][0]["message"]["tool_calls"] = nullptr;
+    CHECK(parse("deepseek", full).at("textOnlyLimit") == true);
+    full["textOnlyLimit"] = true;
+    CHECK(!parse("openai", full).contains("textOnlyLimit"));
+    for (auto reason : {"stop", "max_tokens", "content_filter", "incomplete"}) {
+        auto other = full;
+        other["choices"][0]["finish_reason"] = reason;
+        CHECK(!parse("deepseek", other).contains("textOnlyLimit"));
+    }
+    for (const auto &part : {fragment, J{{"refusal", "declined"}}, J{{"tool_call", J::object()}},
+                             J{{"function_call", J::object()}}}) {
+        auto q = full;
+        q["choices"][0]["message"] = part;
+        q["choices"][0]["message"]["textOnlyLimit"] = true;
+        auto got = parse("deepseek", q);
+        CHECK(got.at("ok") == true && got.at("truncated") == true && got.at("calls").empty());
+        CHECK(!got.contains("textOnlyLimit"));
+        for (bool early : {false, true}) {
+            auto s = open_stream("deepseek", early);
+            auto one = J::parse(R"({"choices":[{"delta":{}}]})");
+            one["choices"][0]["delta"] = part;
+            auto x = push(s, event(one));
+            CHECK(x.at("ok") == true && !x.contains("textOnlyLimit"));
+            for (const auto &data : {event(last), event(tail), S("data: [DONE]\n\n")}) {
+                x = push(s, data);
+                CHECK(x.at("done") == true && x.at("calls").empty() && !x.contains("textOnlyLimit"));
+            }
+            CHECK(!push(s, "", true).contains("textOnlyLimit"));
+        }
+    }
+    auto mixed = full;
+    mixed["choices"][0]["delta"] = fragment;
+    CHECK(!parse("deepseek", mixed).contains("textOnlyLimit"));
+    mixed = full;
+    mixed["choices"].push_back(last["choices"][0]);
+    CHECK(!parse("deepseek", mixed).contains("textOnlyLimit"));
+    for (bool has_tool : {false, true}) {
+        auto first = last;
+        if (has_tool) first["choices"][0]["delta"] = fragment;
+        const auto wire = event(first) + event(tail) + "data: [DONE]\n\n";
+        for (size_t i = 0; i <= wire.size(); ++i) {
+            auto s = open_stream("deepseek", true);
+            auto a = push(s, wire.substr(0, i));
+            CHECK(a.at("ok") == true && a.contains("textOnlyLimit") == (a.at("done") == true && !has_tool));
+            auto b = push(s, wire.substr(i), true);
+            CHECK(b.at("done") == true && b.at("truncated") == true && b.at("calls").empty());
+            CHECK(b.at("usage").at("outputTokens") == 32 && b.at("usage").at("reasoningTokens") == 32);
+            CHECK(b.value("textOnlyLimit", false) == !has_tool);
+        }
+    }
+}
+
 int main() {
     try {
+        deepseek_limit_evidence();
         generated_usage();
         cache_and_terminal();
         answer_from_results();

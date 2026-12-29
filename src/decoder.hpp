@@ -105,6 +105,9 @@ class Decoder {
     bool inspecting_prefix = true;
     size_t leading = 0;
     bool done = false, refused = false, truncated = false, any_text = false, sealed = false;
+    // A length stop clears outgoing calls even for a partial function. Keep
+    // ambiguity sticky across takes. A normal tool fragment also leaves a slot.
+    bool unambiguous_chat = true;
     size_t charged = 0;
 
     void charge(size_t n) {
@@ -196,10 +199,18 @@ class Decoder {
         require(choices.is_array(), "invalid_response");
         if (choices.empty()) return;
         const auto &choice = choices.at(0);
-        if (integer(choice, "index", 0, 0, 1000000) != 0) return;
+        if (integer(choice, "index", 0, 0, 1000000) != 0) {
+            unambiguous_chat = false;
+            return;
+        }
         const bool full = choice.contains("message");
         const auto &part = full ? get(choice, "message") : get(choice, "delta");
         require(part.is_object() || !str(choice, "finish_reason").empty(), "invalid_response");
+        if (p == Provider::DeepSeek && unambiguous_chat &&
+            (choices.size() != 1 || !part.is_object() || (full && choice.contains("delta")) ||
+             !get(part, "function_call").is_null() || !get(part, "tool_call").is_null() ||
+             !get(choice, "tool_calls").is_null() || !get(choice, "function_call").is_null()))
+            unambiguous_chat = false;
         text(str(part, "content"));
         auto refusal = str(part, "refusal");
         if (!refusal.empty()) {
@@ -496,6 +507,9 @@ class Decoder {
         out["done"] = done;
         if (!stop.empty() && (done || p != Provider::Messages)) out["finishReason"] = stop;
         if (truncated) out["truncated"] = true;
+        if (p == Provider::DeepSeek && done && truncated && stop == "length" && !refused &&
+            unambiguous_chat && pending.empty() && calls.empty())
+            out["textOnlyLimit"] = true;
         if (continuation_bytes) {
             out["resumable"] = true;
             out["continuationBytes"] = continuation_bytes;

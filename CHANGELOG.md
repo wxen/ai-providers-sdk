@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Report [tool-free DeepSeek length stops](docs/providers.md#deepseek-length-stops) from the decoder. This additive signal never authorizes a retry and leaves request JSON and the C ABI unchanged.
+
 - Build request and event JSON without rescanning preceding siblings. Preserve duplicate-key rejection, depth limits, UTF-8 validation and the existing C ABI. Add a long conversation round trip.
 
 - Add opt-in [ephemeral Messages cache markers](docs/providers.md#messages-prompt-caching) for a stable prefix or the complete conversation. The SDK default remains off.
