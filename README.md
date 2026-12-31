@@ -6,6 +6,8 @@ A C++17 library with a C interface for local AI applications. Build a provider r
 
 [Responses cache accounting](docs/responses-cache.md) distinguishes reads, writes by lifetime and ordinary input. Hosts can opt into a reusable developer prefix on supported direct OpenAI models.
 
+[Messages usage](docs/providers.md#conflicting-usage-counters) keeps ordinary input, cache reads and writes separate when a relay also supplies compatibility fields. A later native correction to zero is preserved.
+
 The [DeepSeek integration](docs/integration.md#deepseek-accounting-and-closure) separates missing cache readings from reported zeroes. A final request can use completed results without offering further tools.
 
 [Handle exhausted credit](docs/providers.md) even when an OpenAI Responses stream starts with HTTP 200. The host decides whether a configured backup key can be used safely.

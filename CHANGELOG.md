@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Preserve native Messages ordinary input, cache reads and cache writes if a relay also reports compatibility counters. Apply later native corrections, including zero. The decoder changes no request fields.
+
 - Report [tool-free DeepSeek length stops](docs/providers.md#deepseek-length-stops) from the decoder. This additive signal never authorizes a retry and leaves request JSON and the C ABI unchanged.
 
 - Build request and event JSON without rescanning preceding siblings. Preserve duplicate-key rejection, depth limits, UTF-8 validation and the existing C ABI. Add a long conversation round trip.

@@ -30,6 +30,12 @@ The host decides which content may be cached and should skip cache requests for 
 
 For native Messages, `inputTokens` counts ordinary input only. When all three counters are present, total input equals `inputTokens + cachedTokens + cacheWriteTokens`. A missing counter means unknown. Other providers may already include cached tokens in their input totals. See the [Anthropic SDK request type](https://github.com/anthropics/anthropic-sdk-python/blob/main/src/anthropic/types/message_create_params.py) and [usage type](https://github.com/anthropics/anthropic-sdk-python/blob/main/src/anthropic/types/usage.py).
 
+### Conflicting usage counters
+
+The [Messages usage fields](https://github.com/anthropics/anthropic-sdk-python/blob/main/src/anthropic/types/usage.py) and [stream updates](https://github.com/anthropics/anthropic-sdk-python/blob/main/src/anthropic/types/message_delta_usage.py) carry separate counts. Within one response, the decoder gives each valid native field precedence over a compatibility alias. A later valid native value for the same counter replaces the earlier one, including a correction to zero. An alias can still supply a missing counter. Output still needs a valid final reading on a stream.
+
+For instance, a response can report 100 ordinary input tokens, 1,024 cache reads and 12 cache writes alongside a total of 1,136 prompt tokens and a generic cached count of zero. The decoder preserves 100, 1,024 and 12. The host can sum them once. No charge or cache hit is inferred from a request. See the [buffered and streamed examples](../tests/messages_usage.cpp).
+
 ## Images
 
 ```json

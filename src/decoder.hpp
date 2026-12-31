@@ -93,6 +93,7 @@ class Decoder {
     J calls = J::array();
     J state = J::object();
     J usage = J::object();
+    J native_message_input;
     uint64_t message_output = 0;
     bool decreasing_output = false;
     std::unique_ptr<messages::Blocks> message_frame;
@@ -242,11 +243,26 @@ class Decoder {
             finish(reason, reason == "tool_calls" || pending.empty());
         }
     }
+    // Messages reports ordinary input, reads and writes separately. A relay can
+    // also send a total prompt count or a generic zero in the same or a later
+    // frame. Keep each native count for this response, including an explicit
+    // zero. Later native readings can still update it.
+    void record_message_usage(const J &source) {
+        record_usage(source, usage);
+        for (auto [key, name] : {std::pair{"input_tokens", "inputTokens"},
+                                 {"cache_read_input_tokens", "cachedTokens"},
+                                 {"cache_creation_input_tokens", "cacheWriteTokens"}}) {
+            const auto &value = get(source, key);
+            if (value.is_number_integer() && value >= 0) native_message_input[name] = value;
+        }
+        if (!native_message_input.empty()) usage.update(native_message_input);
+    }
+
     // message_start can already report one generated token. Clients merge
     // incremental usage, so publishing that value even once can make a missing
     // final receipt look like a cheap, fully metered server pause.
     void message_usage(const J &source, bool terminal) {
-        record_usage(source, usage);
+        record_message_usage(source);
         usage.erase("outputTokens");
         const auto &n = get(source, "output_tokens");
         if (!n.is_number_integer() || n < 0) return;
@@ -304,7 +320,7 @@ class Decoder {
             }
             stop = str(j, "stop_reason");
             frame.metadata(j);
-            record_usage(get(j, "usage"), usage);
+            record_message_usage(get(j, "usage"));
             finish_messages();
         } else if (type == "message_start") {
             require(!frame.started && frame.index < 0, "invalid_response");

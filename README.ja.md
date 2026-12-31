@@ -6,6 +6,8 @@
 
 [Responses のキャッシュ計測](docs/responses-cache.md)では、読み取り、保持時間別の書き込み、通常の入力を区別します。対象の OpenAI 公式モデルでは、クライアントが固定指示を先頭の開発者メッセージに配置できます。
 
+[Messages の使用量](docs/providers.md#conflicting-usage-counters)では、互換フィールドが同時に返されても通常の入力、キャッシュの読み取りと書き込みを区別します。後から届いた標準フィールドの値がゼロの場合も反映します。
+
 [DeepSeek 連携](docs/integration.md#deepseek-accounting-and-closure)では、キャッシュ情報が未報告の場合とヒット数ゼロを区別します。最後のリクエストでは、追加のツールを提示せずに取得済みの結果を利用できます。
 
 OpenAI Responses のストリームが HTTP 200 で始まっても、[残高不足を検出](docs/providers.md)できます。ホストアプリは出力や操作の状況を確認し、設定済みの予備キーを使えるか判断します。

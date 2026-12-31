@@ -6,6 +6,8 @@
 
 [Responses 缓存计量](docs/responses-cache.md)区分命中、不同保留时长的写入和普通输入。针对支持的 OpenAI 官方模型，客户端可选择把稳定指令放在开头的开发者消息中。
 
+[Messages 用量统计](docs/providers.md#conflicting-usage-counters)会分别保留普通输入、缓存读取和写入。服务同时返回兼容字段时优先采用原生计数，后续原生计数修正为零也会生效。
+
 [DeepSeek 适配](docs/integration.md#deepseek-accounting-and-closure)区分未上报的缓存数据和明确的零命中。最后一次请求可用已有工具结果作答，不再提供新的工具调用。
 
 即使 OpenAI Responses 流以 HTTP 200 开始，SDK 也能[识别余额不足](docs/providers.md)。宿主应用根据是否已经输出或执行操作，决定能否切换到已配置的备用密钥。
