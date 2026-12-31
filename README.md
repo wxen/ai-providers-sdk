@@ -12,6 +12,8 @@ The [DeepSeek integration](docs/integration.md#deepseek-accounting-and-closure) 
 
 [Handle exhausted credit](docs/providers.md) even when an OpenAI Responses stream starts with HTTP 200. The host decides whether a configured backup key can be used safely.
 
+[Stream decoding](docs/integration.md#length-delimited-input) checks complete JSON events and function arguments before presenting a tool call to the host.
+
 ![Requests flow from the app through the SDK to the transport. Validated results return to the app.](docs/media/flow.en.svg)
 
 ## What it handles

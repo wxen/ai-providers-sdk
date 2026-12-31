@@ -62,6 +62,14 @@ int main(void) {
     CHECK(matches(aip_stream_push(s, event, strlen(event), 1), "\"text\":\"hi\""));
     CHECK(matches(aip_stream_push(s, NULL, 0, 1), "stream_closed"));
     aip_stream_free(s);
+    /* The stream ABI accepts an explicit length, including any embedded zero. */
+    const char invalid[] = "data: {\"choices\":[{\"delta\":{\"content\":\"hi\"},"
+                           "\"finish_reason\":\"stop\"}]}\0{}\n\n";
+    s = aip_stream_new("{\"provider\":\"deepseek\"}");
+    CHECK(s);
+    CHECK(matches(aip_stream_push(s, invalid, sizeof(invalid) - 1, 1), "invalid_json"));
+    CHECK(matches(aip_stream_push(s, NULL, 0, 1), "stream_closed"));
+    aip_stream_free(s);
     puts("C ABI checks passed.");
     return 0;
 }

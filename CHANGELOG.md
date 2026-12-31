@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Check all bytes of [length-delimited JSON](docs/integration.md#length-delimited-input), including decoded function argument strings and streamed event data. Preserve valid JSON escapes and the existing C string interface.
+
 - Preserve native Messages ordinary input, cache reads and cache writes if a relay also reports compatibility counters. Apply later native corrections, including zero. The decoder changes no request fields.
 
 - Report [tool-free DeepSeek length stops](docs/providers.md#deepseek-length-stops) from the decoder. This additive signal never authorizes a retry and leaves request JSON and the C ABI unchanged.

@@ -158,6 +158,9 @@ inline J parse_json(View data, size_t limit = max_input) {
     try {
         CheckedInput parser;
         require(J::sax_parse(data.begin(), data.end(), &parser), "invalid_json");
+        // The lexer can treat a literal NUL after a complete value as EOF.
+        // Check the bounded bytes so an escaped JSON string remains valid.
+        require(data.find('\0') == View::npos, "invalid_json");
         return std::move(parser.root);
     } catch (const J::exception &) {
         throw Failure{"invalid_json"};

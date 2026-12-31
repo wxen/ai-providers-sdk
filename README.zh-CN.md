@@ -12,6 +12,8 @@
 
 即使 OpenAI Responses 流以 HTTP 200 开始，SDK 也能[识别余额不足](docs/providers.md)。宿主应用根据是否已经输出或执行操作，决定能否切换到已配置的备用密钥。
 
+[流式解码](docs/integration.md#length-delimited-input)会检查 JSON 事件和工具参数是否完整，再把调用交给应用。
+
 ![应用通过 SDK 生成请求，由传输层发送。SDK 验证响应后将结果交回应用。](docs/media/flow.zh-CN.svg)
 
 ## 功能

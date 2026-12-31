@@ -25,7 +25,7 @@
 <circle cx="491" cy="268" r="5" fill="#82e6c6"/>
 <text x="509" y="275" text-anchor="start" font-size="19" font-weight="450" fill="#ceeee7">リクエストを構築</text>
 <circle cx="491" cy="332" r="5" fill="#9ab9ff"/>
-<text x="509" y="339" text-anchor="start" font-size="19" font-weight="450" fill="#c6d7f8">ストリームを検証</text>
+<text x="509" y="339" text-anchor="start" font-size="19" font-weight="450" fill="#c6d7f8">イベントと引数を確認</text>
 <rect x="867" y="163" width="320" height="230" rx="20" fill="#192537" stroke="#3c4b61" stroke-width="1.5"/>
 <text x="892" y="211" text-anchor="start" font-size="26" font-weight="600" fill="#edf6fa">通信層</text>
 <path d="M892 231h270" stroke="#41566e"/>

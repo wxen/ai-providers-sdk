@@ -95,6 +95,12 @@ Pass unmodified bytes. The decoder handles arbitrary UTF-8 splits and SSE framin
 
 For [Google GenerateContent](https://aistudio.google.com/api-reference/generate-content), `outputTokens` combines response candidates and separately reported thought tokens. Tool prompts contribute to the request total and stay out of the output count. A streamed response can carry a later usage frame, so always consume the EOF result. Missing or inconsistent terminal evidence can leave the output count unavailable. On Chat Completions and Responses, reasoning is already part of the reported output. The separate `reasoningTokens` counter is a breakdown and must never be added again by the host.
 
+### Length-delimited input
+
+Pass the actual byte count to `aip_stream_push`. A JSON object, an escaped string within it and a transport read each have their own boundaries. Supply the whole input and let the decoder decide when a tool is complete. A literal zero byte after a complete JSON object is invalid within the same payload. Valid escapes inside a JSON string remain supported.
+
+The top-level `aip_call` argument is a NUL-terminated C string. It cannot represent trailing bytes beyond the terminator. When building a request from a byte buffer, check or encode the complete buffer first. A host receiving a truncated or malformed operation should stop that operation and preserve the user's request. See the [C streaming test](../tests/abi.c) and [argument tests](../tests/test.cpp).
+
 ### Streaming function calls
 
 The default waits for a terminal provider signal before emitting calls. With `incrementalTools:true`, a provider's explicit per-call completion can release a call earlier. In either mode, an opening brace or a temporarily parseable argument prefix is insufficient. OpenAI Chat Completions often supplies no per-call completion until the entire choice finishes.

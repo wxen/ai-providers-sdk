@@ -428,6 +428,40 @@ static void continuity() {
         CHECK(request(other, ctx.get()).at("error") == "missing_tool_result");
     }
 }
+static void bounded_json() {
+    const S nul(1, '\0');
+    const S valid = R"({"ref":"p1"})";
+    const auto tool = [](const S &args, bool last = true) {
+        J fn{{"name", "page_read"}, {"arguments", args}};
+        J call{{"index", 0}, {"id", "a"}, {"type", "function"}, {"function", fn}};
+        J choice{{"delta", {{"tool_calls", J::array({call})}}}};
+        if (last) choice["finish_reason"] = "tool_calls";
+        return J{{"choices", J::array({choice})}};
+    };
+    const auto packet = tool(valid);
+    CHECK(parse("deepseek", packet.dump() + nul + "{}").at("error") == "invalid_json");
+    const S escaped = R"({"ref":"p\u00001"})";
+    const auto expected = parse("deepseek", tool(escaped));
+    CHECK(expected.at("calls").at(0).at("arguments").at("ref") == "p" + nul + "1");
+    for (const S &tail : {nul, nul + R"({"ref":"p2"})"}) {
+        const auto rejected = parse("deepseek", tool(valid + tail));
+        CHECK(rejected.at("error") == "invalid_json" && !rejected.contains("calls"));
+        for (bool early : {false, true}) {
+            auto s = open_stream("deepseek", early);
+            CHECK(push(s, event(tool(valid, false))).at("calls").empty());
+            auto failure = push(s, event(tool(tail)), true);
+            CHECK(failure.at("error") == "invalid_json" && !failure.contains("calls"));
+            CHECK(push(s, "", true).at("error") == "stream_closed");
+        }
+    }
+    for (bool early : {false, true}) {
+        auto s = open_stream("deepseek", early);
+        CHECK(push(s, event(tool(escaped.substr(0, 12), false))).at("calls").empty());
+        const auto complete = push(s, event(tool(escaped.substr(12))), true);
+        CHECK(complete.at("done") == true && complete.at("calls") == expected.at("calls"));
+    }
+}
+
 static void stream_framing() {
     const S payload =
         "\xef\xbb\xbf: comment\r\nid: 28\r\nretry: 1000\r\ndata: {\"choices\":\r\ndata: "
@@ -1477,6 +1511,7 @@ int main() {
         formats();
         effort_controls();
         continuity();
+        bounded_json();
         stream_framing();
         stream_tools();
         services();

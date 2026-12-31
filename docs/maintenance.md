@@ -40,6 +40,12 @@ Reviewed 2026-12-24. These pages describe external interfaces. Provider capabili
 * For [web URL handling](web.md#host-responsibilities), review [URI syntax](https://www.rfc-editor.org/rfc/rfc3986.html), [special-use names](https://www.iana.org/assignments/special-use-domain-names) and [OWASP guidance on destination and redirect checks](https://cheatsheetseries.owasp.org/cheatsheets/Server_Side_Request_Forgery_Prevention_Cheat_Sheet.html).
 * CloseAI [API roots](https://doc.closeai-asia.com/tutorial/library.html) and [Gemini operation limits](https://doc.closeai-asia.com/tutorial/api/gemini.html). A listed model is not evidence of non-chat API coverage.
 
+## Checking complete JSON values
+
+On 31 December 2026 UTC, the synthetic streaming and argument checks at `5dc3c6b` accepted the first complete value in a length-delimited payload containing a literal zero byte. [RFC 8259, sections 2 and 7](https://www.rfc-editor.org/rfc/rfc8259) define valid whitespace and string escapes. Use `bounded_json` in [the C++ suite](../tests/test.cpp) and the [C consumer](../tests/abi.c) to check the full input. Preserve normal framing, earlier parser errors and successful escaped values. This change applies to the local decoder without requiring any endpoint changes.
+
+Keep a missing completion distinct from a successful tool result. A malformed partial Messages object can produce a truncated turn. A malformed event in other supported formats can return `invalid_json`. Neither signal authorizes execution. When changing the decoder, measure both small event batches and large streamed function arguments with early dispatch on and off.
+
 ## Continuous integration
 
 [Native contracts](../.github/workflows/ci.yml) runs on push to `main`, on pull requests and on manual dispatch. The jobs use GitHub-hosted Ubuntu, macOS and Windows runners with read-only repository access. Checkout credentials are not persisted. Only dependency preparation needs public downloads. All test cases are synthetic.

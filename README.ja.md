@@ -12,6 +12,8 @@
 
 OpenAI Responses のストリームが HTTP 200 で始まっても、[残高不足を検出](docs/providers.md)できます。ホストアプリは出力や操作の状況を確認し、設定済みの予備キーを使えるか判断します。
 
+[ストリームの処理](docs/integration.md#length-delimited-input)では、JSON イベントと引数が揃っていることを確認してから、ツール呼び出しをアプリに渡します。
+
 ![アプリから SDK を通じて通信層にリクエストが渡され、検証済みの結果が戻ります。](docs/media/flow.ja.svg)
 
 ## 機能
